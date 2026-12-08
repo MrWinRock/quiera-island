@@ -128,6 +128,13 @@ group("usage", () => {
 
   it("makes room for the usage row and a change's lines", () => {
     expect(agentsLayout([session("a", "working")], null, 340, true).size[1]).toBe(20 + 34 + 50);
+    const three = [
+      { agent: "antigravity", updated: 0, windows: [{ minutes: 300, used: 26, resetsAt: null }] },
+      { agent: "claude", updated: 0, windows: [{ minutes: 10080, used: 41, resetsAt: null }] },
+      { agent: "codex", updated: 0, windows: [{ minutes: 300, used: 88, resetsAt: null }] },
+    ];
+    expect(agentsLayout([], null, 340, three).size[0]).toBeGreaterThanOrEqual(500);
+    expect(agentsLayout([], null, 340, three).size[0]).toBeLessThanOrEqual(620);
     const diff = Array.from({ length: 20 }, () => ({ kind: "+" as const, text: "x" }));
     expect(diffCardSize(diff)[1]).toBe(122 + 24 + 9 * 17);
   });

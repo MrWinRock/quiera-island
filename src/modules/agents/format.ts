@@ -74,6 +74,23 @@ export const USAGE_ROW_HEIGHT = 34;
 export const AGENT_STEPS = 4;
 const STEP_HEIGHT = 30;
 
+/** Minimum and maximum widths of the open agents panel. */
+const PANEL_MIN_WIDTH = 420;
+const PANEL_MAX_WIDTH = 620;
+
+/** Width the usage row needs so every AI's ring and percentage fit without clipping. */
+function usageRowWidth(usage: readonly AgentUsage[]): number {
+  let width = 36;
+  for (let i = 0; i < usage.length; i++) {
+    const u = usage[i];
+    if (i > 0) width += 14;
+    const name = Math.max(46, u.agent.length * 7);
+    const soon = u.windows.some((w) => w.fullIn != null) ? 92 : 0;
+    width += name + 96 + soon;
+  }
+  return width;
+}
+
 /**
  * The open panel: a row per session (those that need their user first),
  * and under the one in focus (hovered, else the first), its latest steps.
@@ -83,8 +100,10 @@ export function agentsLayout(
   sessions: readonly AgentSession[],
   focusId: string | null,
   maxHeight: number,
-  usageRow = false,
+  usage: boolean | readonly AgentUsage[] = false,
 ): { rows: AgentSession[]; focus: string | null; steps: number; size: Size } {
+  const usageList = Array.isArray(usage) ? usage : [];
+  const usageRow = Array.isArray(usage) ? usageList.length > 0 : Boolean(usage);
   let rows = sortSessions(sessions).slice(0, AGENT_ROWS);
   const focus = rows.find((s) => s.id === focusId) ?? rows[0] ?? null;
   let steps = Math.min(focus?.recent.length ?? 0, AGENT_STEPS);
@@ -100,7 +119,8 @@ export function agentsLayout(
     if (!drop) break;
     rows = rows.filter((s) => s !== drop);
   }
-  return { rows, focus: focus?.id ?? null, steps, size: [420, height(), 26] };
+  const width = Math.min(PANEL_MAX_WIDTH, Math.max(PANEL_MIN_WIDTH, usageRowWidth(usageList)));
+  return { rows, focus: focus?.id ?? null, steps, size: [width, height(), 26] };
 }
 
 /** What opening a step does: a file, a page, a web search, or nothing. */

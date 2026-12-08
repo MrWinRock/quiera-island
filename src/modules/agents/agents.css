@@ -651,7 +651,7 @@
 .usage-row {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 14px;
   height: 34px;
   padding: 0 2px;
   overflow: hidden;
@@ -661,7 +661,8 @@
 .usage-agent {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 7px;
+  flex: none;
 }
 
 .usage-name {

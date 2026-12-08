@@ -408,7 +408,7 @@ export function Island() {
   };
   useEffect(() => () => clearTimeout(focusTimer.current), []);
   const agentsUsage = useAgentsUsage();
-  const agentsPanel = agentsLayout(agentSessions, agentFocus, MAX_ISLAND_HEIGHT - TAB_BAR_HEIGHT, agentsUsage.length > 0);
+  const agentsPanel = agentsLayout(agentSessions, agentFocus, MAX_ISLAND_HEIGHT - TAB_BAR_HEIGHT, agentsUsage);
   const [agentPeek, setAgentPeek] = useState<AgentSession | null>(null);
   const agentsBefore = useRef(agentSessions);
   useEffect(() => {
