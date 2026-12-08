@@ -561,7 +561,7 @@ export function Island() {
   if (surface === "expanded") {
     const [w, h, r] =
       state.tab === "performance"
-        ? [460, 295, 26]
+        ? [650, 326, 28]
         : state.tab === "mirror"
         ? MIRROR_SIZE
         : state.tab === "calendar"

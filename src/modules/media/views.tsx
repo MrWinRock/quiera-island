@@ -28,7 +28,7 @@ import { NoteIcon, PauseIcon, PlayIcon, RepeatIcon, ShuffleIcon, SkipIcon } from
 import { activeLine, fitFontSize, useLyrics, wordsSung, type LyricLine } from "./lyrics";
 import { Marquee } from "./Marquee";
 import { formatRemaining, formatTime, positionAt, trackKey } from "./progress";
-import { setOptimisticPlaying, useMedia } from "./store";
+import { setOptimisticPlaying, setOptimisticRepeat, setOptimisticShuffle, useMedia } from "./store";
 import { useT } from "../../i18n";
 import "./media.css";
 
@@ -276,17 +276,22 @@ const NEXT_REPEAT: Record<media.RepeatMode, media.RepeatMode> = { none: "list", 
 function ShuffleButton({ state }: { state: MediaState }) {
   const t = useT().media;
   const on = state.shuffle === true;
+  const disabled = !state.canShuffle;
   return (
     <motion.button
       className={`media-btn media-btn--small ${on ? "media-btn--on" : ""}`}
-      disabled={!state.canShuffle || state.shuffle === null}
+      disabled={disabled}
       onClick={(e) => {
         e.stopPropagation();
-        media.setShuffle(!on).catch(ignore);
+        if (disabled) return;
+        const next = !on;
+        setOptimisticShuffle(next);
+        media.setShuffle(next).catch(ignore);
       }}
-      whileTap={{ scale: 0.9 }}
+      whileTap={disabled ? undefined : { scale: 0.9 }}
       aria-label={t.shuffle}
       aria-pressed={on}
+      title={t.shuffle}
     >
       <ShuffleIcon size={18} />
     </motion.button>
@@ -296,16 +301,24 @@ function ShuffleButton({ state }: { state: MediaState }) {
 function RepeatButton({ state }: { state: MediaState }) {
   const t = useT().media;
   const mode = state.repeat ?? "none";
+  const active = mode !== "none";
+  const disabled = !state.canRepeat;
+  const label = mode === "track" ? t.repeatOne : mode === "list" ? t.repeatAll : t.repeat;
   return (
     <motion.button
-      className={`media-btn media-btn--small ${mode !== "none" ? "media-btn--on" : ""}`}
-      disabled={!state.canRepeat || state.repeat === null}
+      className={`media-btn media-btn--small ${active ? "media-btn--on" : ""}`}
+      disabled={disabled}
       onClick={(e) => {
         e.stopPropagation();
-        media.setRepeat(NEXT_REPEAT[mode]).catch(ignore);
+        if (disabled) return;
+        const next = NEXT_REPEAT[mode];
+        setOptimisticRepeat(next);
+        media.setRepeat(next).catch(ignore);
       }}
-      whileTap={{ scale: 0.9 }}
-      aria-label={t.repeat}
+      whileTap={disabled ? undefined : { scale: 0.9 }}
+      aria-label={label}
+      aria-pressed={active}
+      title={label}
     >
       <RepeatIcon size={18} one={mode === "track"} />
     </motion.button>

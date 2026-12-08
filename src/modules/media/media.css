@@ -245,6 +245,7 @@
 }
 
 .media-btn {
+  position: relative;
   display: grid;
   place-items: center;
   width: 36px;
@@ -255,7 +256,7 @@
   background: transparent;
   color: var(--text-1);
   cursor: pointer;
-  transition: background-color 0.15s ease, color 0.15s ease;
+  transition: background-color 0.15s ease, color 0.15s ease, opacity 0.15s ease;
 }
 
 .media-btn:hover:not(:disabled) {
@@ -264,15 +265,28 @@
 
 .media-btn:disabled {
   color: var(--text-3);
+  opacity: 0.34;
   cursor: default;
 }
 
 .media-btn--small {
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 .media-btn--on {
-  color: var(--text-1);
+  color: var(--accent, var(--text-1));
+}
+
+.media-btn--on::after {
+  content: "";
+  position: absolute;
+  bottom: 2px;
+  left: 50%;
+  width: 3.5px;
+  height: 3.5px;
+  border-radius: 999px;
+  background: currentColor;
+  transform: translateX(-50%);
 }
 
 .media-btn--play {

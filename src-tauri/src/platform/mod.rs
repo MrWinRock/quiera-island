@@ -19,7 +19,8 @@ pub(crate) use windows::{launch_task_manager, sample_performance};
 
 #[cfg(target_os = "linux")]
 pub use linux::{
-    agent_window, allow_island_camera, capabilities, dismiss_notification, file_thumbnail,
+    agent_window, allow_island_camera, capabilities, configure_background_command,
+    dismiss_notification, file_thumbnail,
     fixed_drives, focus_island, focus_window, install_crash_logger, island_has_focus,
     lan_addresses, launch_app, list_apps, lower_thread_priority, notifications_quiet,
     on_island_hotkey, play_system_sound, pointer, prepare_island_window, process_running,
@@ -34,7 +35,8 @@ pub use linux::{
 };
 #[cfg(target_os = "macos")]
 pub use macos::{
-    agent_window, allow_island_camera, capabilities, dismiss_notification, file_thumbnail,
+    agent_window, allow_island_camera, capabilities, configure_background_command,
+    dismiss_notification, file_thumbnail,
     fixed_drives, focus_island, focus_window, install_crash_logger, island_has_focus,
     lan_addresses, launch_app, list_apps, lower_thread_priority, notifications_quiet,
     on_island_hotkey, play_system_sound, pointer, prepare_island_window, process_running,
@@ -49,7 +51,8 @@ pub use macos::{
 };
 #[cfg(target_os = "windows")]
 pub use windows::{
-    agent_window, allow_island_camera, capabilities, dismiss_notification, file_thumbnail,
+    agent_window, allow_island_camera, capabilities, configure_background_command,
+    dismiss_notification, file_thumbnail,
     fixed_drives, focus_island, focus_window, install_crash_logger, island_has_focus,
     lan_addresses, launch_app, list_apps, lower_thread_priority, notifications_quiet,
     on_island_hotkey, play_system_sound, pointer, prepare_island_window, process_running,

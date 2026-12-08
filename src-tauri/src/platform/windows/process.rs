@@ -1,7 +1,19 @@
+use std::os::windows::process::CommandExt;
+use std::process::Command;
 use std::time::Duration;
 
 use windows::Win32::Foundation::{CloseHandle, WAIT_TIMEOUT};
 use windows::Win32::System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject};
+
+/// Win32 `CreateProcessW` flag that attaches a windowless console host so
+/// console-subsystem helpers (and their child processes) never flash a window.
+pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// Configures a background subprocess so it never creates a visible console
+/// window on Windows.
+pub fn configure_background_command(command: &mut Command) {
+    command.creation_flags(CREATE_NO_WINDOW);
+}
 
 /// Blocks until process `pid` has exited, or `timeout` has passed. Returns
 /// at once when the process is already gone.
@@ -49,7 +61,6 @@ pub fn start_in_terminal(
     task: &str,
     folder: &std::path::Path,
 ) -> Result<(), String> {
-    use std::os::windows::process::CommandExt;
     const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
     let script = program
         .extension()
@@ -78,6 +89,14 @@ pub fn start_in_terminal(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn create_no_window_matches_win32_constant() {
+        assert_eq!(CREATE_NO_WINDOW, 0x0800_0000);
+        let mut cmd = Command::new("cmd.exe");
+        configure_background_command(&mut cmd);
+        assert_eq!(cmd.get_program(), "cmd.exe");
+    }
 
     #[test]
     fn a_task_cannot_break_out_of_cmds_quotes() {

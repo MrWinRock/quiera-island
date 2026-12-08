@@ -259,6 +259,43 @@ pub struct UsageWindow {
     /// At the current pace, minutes until it is reached (before it resets).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub full_in: Option<u32>,
+    /// Optional qualifier (e.g. "Opus" for a model-specific bucket).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+}
+
+/// Masks an email address for display (`alice@example.com` -> `a•••@example.com`).
+pub fn mask_email(email: &str) -> Option<String> {
+    let trimmed = email.trim();
+    let (local, domain) = trimmed.split_once('@')?;
+    let first = local.chars().next()?;
+    if domain.is_empty() {
+        return None;
+    }
+    Some(format!("{first}•••@{domain}"))
+}
+
+fn format_plan(raw: &str) -> Option<String> {
+    let s = raw.trim();
+    if s.is_empty() {
+        return None;
+    }
+    let normalized = match s.to_ascii_lowercase().as_str() {
+        "plus" | "chatgpt_plus" => "Plus".into(),
+        "pro" | "chatgpt_pro" => "Pro".into(),
+        "team" => "Team".into(),
+        "enterprise" => "Enterprise".into(),
+        "max_5x" | "max5x" | "max 5x" => "Max 5x".into(),
+        "max_20x" | "max20x" | "max 20x" => "Max 20x".into(),
+        "max" => "Max".into(),
+        "free" => "Free".into(),
+        _ => {
+            let mut chars = s.chars();
+            let first = chars.next()?.to_uppercase().to_string();
+            format!("{first}{}", chars.as_str().replace('_', " "))
+        }
+    };
+    Some(normalized)
 }
 
 /// Claude Code's `rate_limits` (status line input): its five-hour and
@@ -267,13 +304,14 @@ pub fn claude_usage(status: &Value) -> Vec<UsageWindow> {
     let Some(limits) = status.get("rate_limits") else {
         return Vec::new();
     };
-    let window = |key: &str, minutes: u32| {
+    let window = |key: &str, minutes: u32, label: Option<&str>| {
         let w = limits.get(key)?;
         Some(UsageWindow {
             minutes,
             used: w.get("used_percentage")?.as_f64()?,
             resets_at: w.get("resets_at").and_then(Value::as_u64),
             full_in: None,
+            label: label.map(str::to_owned),
         })
     };
     let spend_minutes = match limits
@@ -286,9 +324,11 @@ pub fn claude_usage(status: &Value) -> Vec<UsageWindow> {
         _ => 43200,
     };
     [
-        window("five_hour", 300),
-        window("seven_day", 10080),
-        window("spend_limit", spend_minutes),
+        window("five_hour", 300, None),
+        window("seven_day", 10080, None),
+        window("seven_day_opus", 10080, Some("Opus")),
+        window("seven_day_sonnet", 10080, Some("Sonnet")),
+        window("spend_limit", spend_minutes, None),
     ]
     .into_iter()
     .flatten()
@@ -307,6 +347,7 @@ pub fn codex_usage(limits: &Value) -> Vec<UsageWindow> {
                 used: w.get("used_percent")?.as_f64()?,
                 resets_at: w.get("resets_at").and_then(Value::as_u64),
                 full_in: None,
+                label: None,
             })
         })
         .collect()
@@ -352,6 +393,7 @@ pub fn antigravity_usage(report: &Value) -> Vec<UsageWindow> {
                 used,
                 resets_at,
                 full_in: None,
+                label: None,
             };
             let replace = match by_window.get(&minutes) {
                 None => true,
@@ -499,8 +541,12 @@ pub fn run_hook(source: &str) {
         return;
     };
     let reply = crate::platform::send_agent_message(&line, asks);
+    let raw_event = event
+        .get("hookEventName")
+        .and_then(Value::as_str)
+        .unwrap_or("");
     let answer = if source == "antigravity" {
-        antigravity_output(reply.as_deref())
+        antigravity_hook_output(raw_event, reply.as_deref(), asks)
     } else {
         reply.and_then(|r| claude_output(&r, &event, source))
     };
@@ -511,25 +557,39 @@ pub fn run_hook(source: &str) {
     }
 }
 
-/// The island's answer as Antigravity's `PreToolUse` hook reads it (protojson).
-/// Returns `{}` when no override was decided (lets Antigravity apply its own policy).
+/// The island's answer as Antigravity's hooks read it (protojson).
+/// On `PreToolUse`, Antigravity requires an explicit `decision` (`"allow"`,
+/// `"deny"`, `"ask"`); returning `{}` causes Antigravity to deny the tool call.
+pub fn antigravity_hook_output(
+    raw_event: &str,
+    reply: Option<&str>,
+    asks: bool,
+) -> Option<String> {
+    if raw_event != "PreToolUse" {
+        return Some("{}".into());
+    }
+    if let Some(reply) = reply
+        && let Ok(reply) = serde_json::from_str::<Value>(reply)
+    {
+        let output = match reply.get("behavior").and_then(Value::as_str) {
+            Some("allow") => json!({ "decision": "allow" }),
+            Some("deny") => json!({
+                "decision": "deny",
+                "reason": "The user denied this from the Quiera island.",
+            }),
+            Some("terminal") => json!({ "decision": "ask" }),
+            _ => json!({ "decision": if asks { "ask" } else { "allow" } }),
+        };
+        return Some(output.to_string());
+    }
+    let fallback = if asks { "ask" } else { "allow" };
+    Some(json!({ "decision": fallback }).to_string())
+}
+
+/// Legacy helper kept for tests: formats a `PreToolUse` reply for Antigravity.
+#[cfg(test)]
 pub fn antigravity_output(reply: Option<&str>) -> Option<String> {
-    let Some(reply) = reply else {
-        return Some("{}".into());
-    };
-    let Ok(reply) = serde_json::from_str::<Value>(reply) else {
-        return Some("{}".into());
-    };
-    let output = match reply.get("behavior").and_then(Value::as_str) {
-        Some("allow") => json!({ "decision": "allow" }),
-        Some("deny") => json!({
-            "decision": "deny",
-            "reason": "The user denied this from the Quiera island.",
-        }),
-        Some("terminal") => json!({ "decision": "ask" }),
-        _ => json!({}),
-    };
-    Some(output.to_string())
+    antigravity_hook_output("PreToolUse", reply, false)
 }
 
 /// The island's answer (`{"behavior":"allow","answers":[[0]]}`), as the
@@ -640,20 +700,201 @@ fn lines(text: &str) -> u32 {
     }
 }
 
+/// Execution/approval mode detected for an Antigravity session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AntigravityMode {
+    /// Explicit `auto` / `always-proceed` / `--dangerously-skip-permissions`: never prompt.
+    Auto,
+    /// `accept-edits`: edits/writes proceed automatically; unsandboxed/dangerous commands ask.
+    AcceptEdits,
+    /// Explicit `ask` / `request-review` / `strict` mode: mutating actions ask for approval.
+    Ask,
+    /// Mode not reported by hook or settings (e.g. interactive TUI `Shift+Tab` auto mode).
+    /// Keep `PreToolUse` observational so Quiera never overrides Antigravity's `auto` mode.
+    Unknown,
+}
+
+fn parse_antigravity_mode_str(raw: &str) -> Option<AntigravityMode> {
+    let s = raw.trim().to_ascii_lowercase();
+    match s.as_str() {
+        "auto"
+        | "always-proceed"
+        | "always_proceed"
+        | "alwaysproceed"
+        | "yolo"
+        | "bypass"
+        | "bypasspermissions"
+        | "bypass_permissions"
+        | "dontask"
+        | "dont_ask"
+        | "eager"
+        | "auto_execution_policy_eager"
+        | "auto_execution_policy_always_proceed" => Some(AntigravityMode::Auto),
+        "accept-edits" | "acceptedits" | "accept_edits" => Some(AntigravityMode::AcceptEdits),
+        "ask"
+        | "strict"
+        | "request-review"
+        | "request_review"
+        | "requestreview"
+        | "plan"
+        | "auto_execution_policy_off"
+        | "auto_execution_policy_request_review" => Some(AntigravityMode::Ask),
+        _ => None,
+    }
+}
+
+fn antigravity_mode_from_json(value: &Value) -> Option<AntigravityMode> {
+    let bool_keys = ["autoApprove", "auto_approve", "dangerouslySkipPermissions", "dangerously_skip_permissions"];
+    let str_keys = [
+        "permissionMode",
+        "permission_mode",
+        "executionMode",
+        "execution_mode",
+        "approvalMode",
+        "approval_mode",
+        "toolExecutionPolicy",
+        "tool_execution_policy",
+        "autoExecutionPolicy",
+        "auto_execution_policy",
+        "defaultMode",
+        "default_mode",
+        "mode",
+    ];
+    let containers: [Option<&Value>; 5] = [
+        Some(value),
+        value.get("permissions"),
+        value.get("agent"),
+        value.get("cli"),
+        value.get("security"),
+    ];
+    for container in containers.into_iter().flatten() {
+        for key in bool_keys {
+            if container.get(key).and_then(Value::as_bool) == Some(true) {
+                return Some(AntigravityMode::Auto);
+            }
+        }
+        for key in str_keys {
+            if let Some(raw) = container.get(key).and_then(Value::as_str)
+                && let Some(mode) = parse_antigravity_mode_str(raw)
+            {
+                return Some(mode);
+            }
+        }
+    }
+    None
+}
+
+fn antigravity_mode_from_pbtxt(text: &str) -> Option<AntigravityMode> {
+    for line in text.lines() {
+        let trimmed = line.trim();
+        let Some((key, val)) = trimmed.split_once(':') else {
+            continue;
+        };
+        let key = key.trim().to_ascii_lowercase();
+        if key.contains("mode") || key.contains("execution_policy") || key.contains("approval") {
+            let cleaned = val.trim().trim_matches('"');
+            if let Some(mode) = parse_antigravity_mode_str(cleaned) {
+                return Some(mode);
+            }
+        }
+    }
+    None
+}
+
+fn read_antigravity_mode_file(path: &Path) -> Option<AntigravityMode> {
+    let text = std::fs::read_to_string(path).ok()?;
+    if path.extension().is_some_and(|e| e == "pbtxt") {
+        antigravity_mode_from_pbtxt(&text)
+    } else {
+        let value: Value = serde_json::from_str(&text).ok()?;
+        antigravity_mode_from_json(&value)
+    }
+}
+
+fn detect_antigravity_mode(event: &Value, cwd: &str) -> AntigravityMode {
+    if let Some(mode) = antigravity_mode_from_json(event) {
+        return mode;
+    }
+    for var in ["AGY_MODE", "ANTIGRAVITY_MODE"] {
+        if let Ok(raw) = std::env::var(var)
+            && let Some(mode) = parse_antigravity_mode_str(&raw)
+        {
+            return mode;
+        }
+    }
+    if !cwd.is_empty() {
+        let root = Path::new(cwd);
+        for rel in [".agents/settings.json", ".gemini/settings.json"] {
+            if let Some(mode) = read_antigravity_mode_file(&root.join(rel)) {
+                return mode;
+            }
+        }
+    }
+    if let Some(home) = std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(PathBuf::from)
+    {
+        let candidates = [
+            home.join(".gemini").join("antigravity-cli").join("settings.json"),
+            home.join(".gemini").join("antigravity-cli").join("jetski_state.pbtxt"),
+            home.join(".gemini").join("antigravity").join("settings.json"),
+            home.join(".gemini").join("config").join("config.json"),
+        ];
+        for path in candidates {
+            if let Some(mode) = read_antigravity_mode_file(&path) {
+                return mode;
+            }
+        }
+    }
+    AntigravityMode::Unknown
+}
+
 /// Whether an Antigravity `PreToolUse` tool call should ask for island approval
-/// when island approvals are turned on. Read-only inspection tools pass straight through.
-fn antigravity_needs_approval(raw_tool: &str) -> bool {
-    matches!(
-        raw_tool,
-        "run_command"
-            | "write_file"
+/// given the detected execution mode and tool arguments.
+fn antigravity_should_ask(
+    raw_tool: &str,
+    args: Option<&Value>,
+    mode: AntigravityMode,
+) -> bool {
+    match mode {
+        AntigravityMode::Auto | AntigravityMode::Unknown => false,
+        AntigravityMode::AcceptEdits => match raw_tool {
+            "run_command" => {
+                let bypass = args
+                    .and_then(|a| a.get("BypassSandbox"))
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                let cmd = args
+                    .and_then(|a| a.get("CommandLine"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                bypass || dangerous(cmd)
+            }
+            "call_mcp_tool" | "read_url_content" => true,
+            _ => false,
+        },
+        AntigravityMode::Ask => match raw_tool {
+            "run_command" => {
+                let bypass = args
+                    .and_then(|a| a.get("BypassSandbox"))
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                let cmd = args
+                    .and_then(|a| a.get("CommandLine"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                bypass || dangerous(cmd)
+            }
+            "write_file"
             | "write_to_file"
             | "edit_file"
             | "replace_file_content"
             | "multi_replace_file_content"
             | "call_mcp_tool"
-            | "read_url_content"
-    )
+            | "read_url_content" => true,
+            _ => false,
+        },
+    }
 }
 
 /// Maps Antigravity's tool names to Quiera's normalized tool vocabulary.
@@ -704,6 +945,7 @@ fn extract_antigravity(source: &str, event: &Value) -> Option<Message> {
             .find_map(|key| args.and_then(|a| a.get(*key)).and_then(Value::as_str))
     };
     let tool = raw_tool.map(|name| antigravity_tool_name(name, args));
+    let mode = detect_antigravity_mode(event, &cwd);
     let event_name = match raw_event {
         "SessionStart" => "SessionStart",
         "PreInvocation" => {
@@ -714,7 +956,7 @@ fn extract_antigravity(source: &str, event: &Value) -> Option<Message> {
             }
         }
         "PreToolUse" => {
-            if raw_tool.is_some_and(antigravity_needs_approval) {
+            if raw_tool.is_some_and(|t| antigravity_should_ask(t, args, mode)) {
                 "PermissionRequest"
             } else {
                 "PreToolUse"
@@ -1265,6 +1507,12 @@ pub struct Usage {
     /// When it was last heard (ms since 1970): an old reading says so.
     #[serde(default)]
     pub updated: u64,
+    /// Subscription plan label when known (e.g. "Plus", "Max 5x", "Pro").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<String>,
+    /// Masked account email when known (e.g. "a•••@example.com").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
 }
 
 static USAGE: LazyLock<Mutex<Vec<Usage>>> = LazyLock::new(Mutex::default);
@@ -1296,6 +1544,15 @@ pub fn full_in(samples: &[(u64, f64)], now: u64, resets_at: Option<u64>) -> Opti
 
 /// Records an agent's usage; true when what the island shows changed.
 fn set_usage(agent: &str, windows: Vec<UsageWindow>) -> bool {
+    set_usage_with_meta(agent, windows, None, None)
+}
+
+fn set_usage_with_meta(
+    agent: &str,
+    windows: Vec<UsageWindow>,
+    plan: Option<String>,
+    account: Option<String>,
+) -> bool {
     let now = now_ms();
     let mut samples = SAMPLES.lock().unwrap_or_else(|e| e.into_inner());
     let windows: Vec<UsageWindow> = windows
@@ -1315,23 +1572,37 @@ fn set_usage(agent: &str, windows: Vec<UsageWindow>) -> bool {
         .collect();
     drop(samples);
     let mut all = USAGE.lock().unwrap_or_else(|e| e.into_inner());
-    let before: Vec<(String, Vec<UsageWindow>)> = all
+    let existing_meta = all
         .iter()
-        .map(|u| (u.agent.clone(), u.windows.clone()))
-        .collect();
+        .find(|u| u.agent == agent)
+        .map(|u| (u.plan.clone(), u.account.clone()));
+    let snapshot_of = |items: &[Usage]| {
+        items
+            .iter()
+            .map(|u| {
+                (
+                    u.agent.clone(),
+                    u.windows.clone(),
+                    u.plan.clone(),
+                    u.account.clone(),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    let before = snapshot_of(&all);
     all.retain(|u| u.agent != agent);
     if !windows.is_empty() {
+        let (prev_plan, prev_account) = existing_meta.unwrap_or((None, None));
         all.push(Usage {
             agent: agent.to_owned(),
             windows,
             updated: now,
+            plan: plan.or(prev_plan),
+            account: account.or(prev_account),
         });
         all.sort_by(|a, b| a.agent.cmp(&b.agent));
     }
-    let after: Vec<(String, Vec<UsageWindow>)> = all
-        .iter()
-        .map(|u| (u.agent.clone(), u.windows.clone()))
-        .collect();
+    let after = snapshot_of(&all);
     after != before
 }
 
@@ -1387,9 +1658,33 @@ pub fn agents_usage() -> Vec<Usage> {
     USAGE.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
+/// Immediately re-reads Codex and Antigravity usage on demand.
+#[tauri::command]
+pub async fn agents_refresh_usage(app: AppHandle) -> Vec<Usage> {
+    let handle = app.clone();
+    let _ = tauri::async_runtime::spawn_blocking(move || {
+        if !crate::settings::get().agents.usage {
+            return;
+        }
+        let mut updated = false;
+        if let Some((windows, plan, account)) = read_codex_usage(&handle) {
+            updated |= set_usage_with_meta("codex", windows, plan, account);
+        }
+        if let Some((windows, plan, account)) = read_antigravity_usage(&handle) {
+            updated |= set_usage_with_meta("antigravity", windows, plan, account);
+        }
+        if updated {
+            save_usage(&handle);
+        }
+        publish_usage(&handle);
+    })
+    .await;
+    agents_usage()
+}
+
 /// Codex keeps its limits in its session records (`~/.codex/sessions`):
 /// the newest one's last word on them, read now and then. Only numbers are read.
-fn read_codex_usage(app: &AppHandle) -> Option<Vec<UsageWindow>> {
+fn read_codex_usage(app: &AppHandle) -> Option<(Vec<UsageWindow>, Option<String>, Option<String>)> {
     let home = match std::env::var_os("CODEX_HOME") {
         Some(dir) if !dir.is_empty() => PathBuf::from(dir),
         _ => app.path().home_dir().ok()?.join(".codex"),
@@ -1422,29 +1717,58 @@ fn read_codex_usage(app: &AppHandle) -> Option<Vec<UsageWindow>> {
                 .get("payload")
                 .and_then(|p| p.get("rate_limits"))
                 .or_else(|| record.get("rate_limits"))?;
-            Some(codex_usage(limits))
+            let plan = limits
+                .get("plan_type")
+                .or_else(|| record.get("plan_type"))
+                .and_then(Value::as_str)
+                .and_then(format_plan);
+            let account = limits
+                .get("email")
+                .or_else(|| record.get("email"))
+                .and_then(Value::as_str)
+                .and_then(mask_email);
+            Some((codex_usage(limits), plan, account))
         })
 }
 
+fn antigravity_usage_command(program: &Path) -> std::process::Command {
+    let mut command = std::process::Command::new(program);
+    command
+        .args(["usage", "--json"])
+        .stdin(std::process::Stdio::null());
+    crate::platform::configure_background_command(&mut command);
+    command
+}
+
 /// Reads Antigravity's account quota via `agy usage --json` (no console window).
-fn read_antigravity_usage(app: &AppHandle) -> Option<Vec<UsageWindow>> {
+fn read_antigravity_usage(
+    app: &AppHandle,
+) -> Option<(Vec<UsageWindow>, Option<String>, Option<String>)> {
     let home = app.path().home_dir().ok();
     let program = find_agy(home.as_deref())?;
-    let mut command = std::process::Command::new(program);
-    command.args(["usage", "--json"]);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
-    let output = command.output().ok()?;
+    let output = antigravity_usage_command(&program).output().ok()?;
     if !output.status.success() {
         return None;
     }
     let report: Value = serde_json::from_slice(&output.stdout).ok()?;
     let windows = antigravity_usage(&report);
-    (!windows.is_empty()).then_some(windows)
+    if windows.is_empty() {
+        return None;
+    }
+    let data = report.get("command").and_then(|c| c.get("data"));
+    let plan = data
+        .and_then(|d| {
+            d.get("plan")
+                .or_else(|| d.get("plan_name"))
+                .or_else(|| d.get("tier"))
+        })
+        .and_then(Value::as_str)
+        .and_then(format_plan);
+    let account = data
+        .and_then(|d| d.get("email").or_else(|| d.get("account")))
+        .and_then(Value::as_str)
+        .and_then(mask_email);
+    Some((windows, plan, account))
 }
 
 fn sessions() -> std::sync::MutexGuard<'static, Vec<Session>> {
@@ -1833,8 +2157,8 @@ pub fn start(app: &AppHandle) {
     std::thread::spawn(move || {
         loop {
             if crate::settings::get().agents.usage
-                && let Some(windows) = read_codex_usage(&handle)
-                && set_usage("codex", windows)
+                && let Some((windows, plan, account)) = read_codex_usage(&handle)
+                && set_usage_with_meta("codex", windows, plan, account)
             {
                 publish_usage(&handle);
                 save_usage(&handle);
@@ -1846,8 +2170,8 @@ pub fn start(app: &AppHandle) {
     std::thread::spawn(move || {
         loop {
             if crate::settings::get().agents.usage
-                && let Some(windows) = read_antigravity_usage(&handle)
-                && set_usage("antigravity", windows)
+                && let Some((windows, plan, account)) = read_antigravity_usage(&handle)
+                && set_usage_with_meta("antigravity", windows, plan, account)
             {
                 publish_usage(&handle);
                 save_usage(&handle);
@@ -3033,6 +3357,7 @@ mod tests {
                 used: 7.0,
                 resets_at: Some(1_796_671_956),
                 full_in: None,
+                label: None,
             }]
         );
     }
@@ -3088,9 +3413,12 @@ mod tests {
 
     #[test]
     fn extracts_antigravity_events_and_approvals() {
+        // Explicit ask mode asks for dangerous/unsandboxed commands and file edits,
+        // while read-only tools and sandboxed commands pass straight through.
         let cmd = json!({
             "hookEventName": "PreToolUse",
             "conversationId": "conv-1",
+            "mode": "ask",
             "cwd": r"D:\Coding\quiera-island",
             "toolCall": { "name": "run_command", "args": { "CommandLine": "git push --force origin main" } }
         });
@@ -3100,9 +3428,19 @@ mod tests {
         assert_eq!(m.detail.as_deref(), Some("git push --force origin main"));
         assert!(m.danger);
 
+        let sandbox_cmd = json!({
+            "hookEventName": "PreToolUse",
+            "conversationId": "conv-1",
+            "mode": "ask",
+            "cwd": r"D:\Coding\quiera-island",
+            "toolCall": { "name": "run_command", "args": { "CommandLine": "pnpm test" } }
+        });
+        assert_eq!(extract("antigravity", &sandbox_cmd).unwrap().event, "PreToolUse");
+
         let read = json!({
             "hookEventName": "PreToolUse",
             "conversationId": "conv-1",
+            "mode": "ask",
             "workspacePaths": [r"D:\Coding\quiera-island"],
             "toolCall": { "name": "read_file", "args": { "Path": r"D:\Coding\quiera-island\src\main.ts" } }
         });
@@ -3115,6 +3453,7 @@ mod tests {
         let edit = json!({
             "hookEventName": "PreToolUse",
             "conversationId": "conv-1",
+            "mode": "ask",
             "cwd": r"D:\Coding\quiera-island",
             "toolCall": {
                 "name": "edit_file",
@@ -3125,6 +3464,49 @@ mod tests {
         assert_eq!(m.event, "PermissionRequest");
         assert_eq!(m.tool.as_deref(), Some("Edit"));
         assert_eq!((m.added, m.removed), (Some(2), Some(1)));
+
+        // Auto mode (and accept-edits for file edits) never pops up an Allow request.
+        let auto_edit = json!({
+            "hookEventName": "PreToolUse",
+            "conversationId": "conv-1",
+            "mode": "auto",
+            "cwd": r"D:\Coding\quiera-island",
+            "toolCall": {
+                "name": "edit_file",
+                "args": { "Path": "src/a.ts", "Target": "old()", "Replacement": "new()" }
+            }
+        });
+        assert_eq!(extract("antigravity", &auto_edit).unwrap().event, "PreToolUse");
+
+        let auto_cmd = json!({
+            "hookEventName": "PreToolUse",
+            "conversationId": "conv-1",
+            "mode": "auto",
+            "cwd": r"D:\Coding\quiera-island",
+            "toolCall": { "name": "run_command", "args": { "CommandLine": "git push --force origin main" } }
+        });
+        assert_eq!(extract("antigravity", &auto_cmd).unwrap().event, "PreToolUse");
+
+        let accept_edit = json!({
+            "hookEventName": "PreToolUse",
+            "conversationId": "conv-1",
+            "mode": "accept-edits",
+            "cwd": r"D:\Coding\quiera-island",
+            "toolCall": {
+                "name": "edit_file",
+                "args": { "Path": "src/a.ts", "Target": "old()", "Replacement": "new()" }
+            }
+        });
+        assert_eq!(extract("antigravity", &accept_edit).unwrap().event, "PreToolUse");
+
+        // Unknown mode (e.g. TUI Shift+Tab auto) stays observational and never hijacks PreToolUse.
+        assert!(!antigravity_should_ask("edit_file", None, AntigravityMode::Unknown));
+        assert!(!antigravity_should_ask("run_command", None, AntigravityMode::Auto));
+        assert_eq!(
+            antigravity_mode_from_pbtxt("tool_execution_policy: \"always-proceed\""),
+            Some(AntigravityMode::Auto)
+        );
+        assert_eq!(mask_email("alice@example.com").as_deref(), Some("a•••@example.com"));
 
         let failed = json!({
             "hookEventName": "PostToolUse",
@@ -3150,7 +3532,19 @@ mod tests {
                 .unwrap()
                 .contains(r#""decision":"deny""#)
         );
-        assert_eq!(antigravity_output(None).as_deref(), Some("{}"));
+        // PreToolUse must never emit `{}` (which Antigravity treats as deny); non-PreToolUse emits `{}`.
+        assert_eq!(
+            antigravity_output(None).as_deref(),
+            Some(r#"{"decision":"allow"}"#)
+        );
+        assert_eq!(
+            antigravity_hook_output("PreToolUse", None, true).as_deref(),
+            Some(r#"{"decision":"ask"}"#)
+        );
+        assert_eq!(
+            antigravity_hook_output("PostToolUse", None, false).as_deref(),
+            Some("{}")
+        );
     }
 
     #[test]
@@ -3187,5 +3581,35 @@ mod tests {
         assert_eq!(windows[1].minutes, 10080);
         assert!((windows[1].used - 5.0).abs() < 1e-6);
         assert!(windows[1].resets_at.is_some());
+    }
+
+    #[test]
+    fn builds_console_free_antigravity_usage_command() {
+        let cmd = antigravity_usage_command(Path::new(r"C:\agy\agy.exe"));
+        assert_eq!(cmd.get_program(), Path::new(r"C:\agy\agy.exe"));
+        let args: Vec<_> = cmd.get_args().collect();
+        assert_eq!(args, ["usage", "--json"]);
+    }
+
+    #[test]
+    #[ignore = "runs live agy usage --json across two cycles on Windows"]
+    fn live_antigravity_usage_polls_two_cycles_cleanly() {
+        let home = std::env::var_os("USERPROFILE").map(PathBuf::from);
+        let program = find_agy(home.as_deref()).expect("agy.exe should be installed");
+        for cycle in 1..=2 {
+            let output = antigravity_usage_command(&program)
+                .output()
+                .expect("agy usage --json should run");
+            assert!(output.status.success(), "cycle {cycle} failed");
+            let report: Value =
+                serde_json::from_slice(&output.stdout).expect("valid JSON from agy usage");
+            let windows = antigravity_usage(&report);
+            assert!(!windows.is_empty(), "cycle {cycle} returned no quota windows");
+            println!(
+                "cycle {cycle}: status={} windows={:?}",
+                output.status,
+                windows.iter().map(|w| (w.minutes, w.used.round())).collect::<Vec<_>>()
+            );
+        }
     }
 }

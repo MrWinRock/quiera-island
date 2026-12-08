@@ -91,10 +91,27 @@ function usageRowWidth(usage: readonly AgentUsage[]): number {
   return width;
 }
 
+/** Height of the 2-column usage card grid header + rows. */
+const USAGE_BAR_HEIGHT = 40;
+const USAGE_CARD_GAP = 10;
+
+function usageGridHeight(usage: readonly AgentUsage[]): number {
+  if (usage.length === 0) return 0;
+  let total = USAGE_BAR_HEIGHT;
+  for (let i = 0; i < usage.length; i += 2) {
+    const leftRows = Math.max(1, usage[i].windows.length);
+    const rightRows = usage[i + 1] ? Math.max(1, usage[i + 1].windows.length) : 0;
+    const maxWindows = Math.max(leftRows, rightRows);
+    const rowH = 44 + maxWindows * 34;
+    total += rowH + (i > 0 ? USAGE_CARD_GAP : 0);
+  }
+  return total;
+}
+
 /**
- * The open panel: a row per session (those that need their user first),
- * and under the one in focus (hovered, else the first), its latest steps.
- * Steps, then rows, give way until it fits in `maxHeight`.
+ * The open panel: a 2-column AI usage card dashboard when limits are known,
+ * plus live sessions (those that need their user first) with recent steps
+ * under the focused session. Bounded cleanly to `maxHeight`.
  */
 export function agentsLayout(
   sessions: readonly AgentSession[],
@@ -103,15 +120,27 @@ export function agentsLayout(
   usage: boolean | readonly AgentUsage[] = false,
 ): { rows: AgentSession[]; focus: string | null; steps: number; size: Size } {
   const usageList = Array.isArray(usage) ? usage : [];
-  const usageRow = Array.isArray(usage) ? usageList.length > 0 : Boolean(usage);
+  const hasUsageCards = usageList.length > 0;
+  const usageRow = !Array.isArray(usage) && Boolean(usage);
   let rows = sortSessions(sessions).slice(0, AGENT_ROWS);
   const focus = rows.find((s) => s.id === focusId) ?? rows[0] ?? null;
   let steps = Math.min(focus?.recent.length ?? 0, AGENT_STEPS);
   // The session in focus says how full its context is, above its steps.
   const contextLine = focus?.context != null ? 1 : 0;
   const details = () => steps + contextLine;
-  const height = () =>
-    20 + (usageRow ? USAGE_ROW_HEIGHT : 0) + Math.max(1, rows.length) * ROW_HEIGHT + (details() > 0 ? details() * STEP_HEIGHT + 6 : 0);
+  const cardsH = hasUsageCards ? usageGridHeight(usageList) : 0;
+  const height = () => {
+    if (hasUsageCards) {
+      const sessionsH = rows.length > 0 ? 18 + rows.length * ROW_HEIGHT + (details() > 0 ? details() * STEP_HEIGHT + 6 : 0) : 0;
+      return Math.min(maxHeight, 22 + cardsH + sessionsH);
+    }
+    return (
+      20 +
+      (usageRow ? USAGE_ROW_HEIGHT : 0) +
+      Math.max(1, rows.length) * ROW_HEIGHT +
+      (details() > 0 ? details() * STEP_HEIGHT + 6 : 0)
+    );
+  };
   while (height() > maxHeight && steps > 0) steps--;
   while (height() > maxHeight && rows.length > 1) {
     // The last row that is not the one in focus gives way.
@@ -119,8 +148,10 @@ export function agentsLayout(
     if (!drop) break;
     rows = rows.filter((s) => s !== drop);
   }
-  const width = Math.min(PANEL_MAX_WIDTH, Math.max(PANEL_MIN_WIDTH, usageRowWidth(usageList)));
-  return { rows, focus: focus?.id ?? null, steps, size: [width, height(), 26] };
+  const width = hasUsageCards
+    ? PANEL_MAX_WIDTH
+    : Math.min(PANEL_MAX_WIDTH, Math.max(PANEL_MIN_WIDTH, usageRowWidth(usageList)));
+  return { rows, focus: focus?.id ?? null, steps, size: [width, height(), 28] };
 }
 
 /** What opening a step does: a file, a page, a web search, or nothing. */

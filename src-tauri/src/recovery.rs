@@ -119,10 +119,12 @@ fn relaunch(handle: &AppHandle) {
         return;
     }
     let spawned = std::env::current_exe().and_then(|exe| {
-        std::process::Command::new(exe)
+        let mut command = std::process::Command::new(exe);
+        command
             .arg(RELAUNCH_ARG)
-            .arg(std::process::id().to_string())
-            .spawn()
+            .arg(std::process::id().to_string());
+        platform::configure_background_command(&mut command);
+        command.spawn()
     });
     match spawned {
         Ok(child) => {

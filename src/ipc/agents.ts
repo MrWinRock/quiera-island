@@ -38,6 +38,8 @@ export interface AgentUsageWindow {
   resetsAt: number | null;
   /** At the current pace, minutes until it is reached (before it resets). */
   fullIn?: number;
+  /** Optional qualifier (e.g. "Opus"). */
+  label?: string;
 }
 
 /** Mirrors `Usage` in `src-tauri/src/agents.rs`. */
@@ -46,6 +48,10 @@ export interface AgentUsage {
   windows: AgentUsageWindow[];
   /** When it was last heard (ms since 1970). */
   updated: number;
+  /** Subscription plan when known (e.g. "Plus", "Max 5x"). */
+  plan?: string;
+  /** Masked account email when known (e.g. "a•••@example.com"). */
+  account?: string;
 }
 
 /** A permission asked, the agent waiting for the island's answer. Mirrors `Request` in `src-tauri/src/agents.rs`. */
@@ -136,6 +142,7 @@ export function onAgentsOffer(callback: () => void): Promise<UnlistenFn> {
 }
 
 export const getAgentsUsage = () => invoke<AgentUsage[]>("agents_usage");
+export const refreshAgentsUsage = () => invoke<AgentUsage[]>("agents_refresh_usage");
 
 export function onAgentsUsage(callback: (usage: AgentUsage[]) => void): Promise<UnlistenFn> {
   return listen<AgentUsage[]>("agents://usage", (event) => callback(event.payload));

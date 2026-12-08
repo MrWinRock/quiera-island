@@ -342,6 +342,8 @@ pub struct Agents {
     pub claude_asked: bool,
     /// Shows how much of each AI's usage limits is used.
     pub usage: bool,
+    /// Alerts on the island when an AI usage limit is nearing 100%.
+    pub usage_alert: bool,
     /// A sound when an agent has finished, or waits for its user.
     pub sound: bool,
 }
@@ -352,6 +354,7 @@ impl Default for Agents {
             approve: true,
             claude_asked: false,
             usage: true,
+            usage_alert: true,
             sound: true,
         }
     }

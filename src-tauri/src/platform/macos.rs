@@ -208,6 +208,8 @@ pub fn short_path(_path: &str) -> Option<String> {
     None
 }
 
+pub fn configure_background_command(_command: &mut std::process::Command) {}
+
 pub fn start_in_terminal(
     _program: &std::path::Path,
     _task: &str,

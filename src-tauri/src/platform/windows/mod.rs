@@ -55,7 +55,9 @@ pub use notifications::{
 };
 pub use peeks::start_peek_watch;
 pub(crate) use performance::{launch_task_manager, sample_performance};
-pub use process::{lower_thread_priority, start_in_terminal, wait_for_process_exit};
+pub use process::{
+    configure_background_command, lower_thread_priority, start_in_terminal, wait_for_process_exit,
+};
 pub use share::share_files;
 pub use sound::play_system_sound;
 pub use system_events::start_system_watch;

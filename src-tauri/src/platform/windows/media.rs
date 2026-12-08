@@ -5,8 +5,10 @@
 //! WinRT events arrive on arbitrary threads; they only post a message to a
 //! worker thread, which reads the session and reports a snapshot.
 
+use std::collections::HashMap;
 use std::sync::Arc;
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use windows::Foundation::TypedEventHandler;
 use windows::Media::Control::{
@@ -158,6 +160,131 @@ fn watch_all(sessions: &[Session], watched: &mut Vec<(Session, i64)>, tx: &Sende
     }
 }
 
+fn now_unix_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+        .unwrap_or(0)
+}
+
+#[derive(Default)]
+struct Fallbacks {
+    /// Emulated repeat mode for sessions whose SMTC declines repeat commands.
+    emulated_repeat: HashMap<u32, RepeatMode>,
+    /// Emulated shuffle state for sessions whose SMTC declines shuffle commands.
+    emulated_shuffle: HashMap<u32, bool>,
+    /// Remembered native state when SMTC accepts the command but reports `None`.
+    native_repeat: HashMap<u32, RepeatMode>,
+    native_shuffle: HashMap<u32, bool>,
+}
+
+impl Fallbacks {
+    fn retain(&mut self, sources: &[(Session, u32)]) {
+        let alive = |id: &u32| sources.iter().any(|(_, s)| s == id);
+        self.emulated_repeat.retain(|id, _| alive(id));
+        self.emulated_shuffle.retain(|id, _| alive(id));
+        self.native_repeat.retain(|id, _| alive(id));
+        self.native_shuffle.retain(|id, _| alive(id));
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct PlaybackModes {
+    shuffle: Option<bool>,
+    repeat: Option<RepeatMode>,
+    can_shuffle: bool,
+    can_repeat: bool,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn effective_playback_modes(
+    native_shuffle: Option<bool>,
+    native_repeat: Option<RepeatMode>,
+    native_can_shuffle: bool,
+    native_can_repeat: bool,
+    can_next: bool,
+    can_seek_track: bool,
+    fallback_shuffle: Option<bool>,
+    fallback_repeat: Option<RepeatMode>,
+) -> PlaybackModes {
+    let can_shuffle = native_can_shuffle || native_shuffle.is_some() || can_next;
+    let can_repeat = native_can_repeat || native_repeat.is_some() || can_seek_track;
+    let shuffle = native_shuffle
+        .or(fallback_shuffle)
+        .or_else(|| can_shuffle.then_some(false));
+    let repeat = native_repeat
+        .or(fallback_repeat)
+        .or_else(|| can_repeat.then_some(RepeatMode::None));
+    PlaybackModes {
+        shuffle,
+        repeat,
+        can_shuffle,
+        can_repeat,
+    }
+}
+
+fn emulated_next_repeat(requested: RepeatMode) -> Option<RepeatMode> {
+    match requested {
+        RepeatMode::None => None,
+        RepeatMode::List | RepeatMode::Track => Some(RepeatMode::Track),
+    }
+}
+
+fn estimated_position_ms(snap: &MediaSnapshot, now_ms: u64) -> Option<u64> {
+    let pos = snap.position_ms?;
+    let elapsed = if snap.playing && snap.position_at_ms > 0 {
+        now_ms.saturating_sub(snap.position_at_ms)
+    } else {
+        0
+    };
+    let total = pos.saturating_add(elapsed);
+    Some(snap.duration_ms.map_or(total, |d| total.min(d)))
+}
+
+fn next_repeat_deadline(
+    snap: &MediaSnapshot,
+    emulated_repeat: Option<RepeatMode>,
+    now_ms: u64,
+    guard_active: bool,
+) -> Option<Duration> {
+    if guard_active || emulated_repeat != Some(RepeatMode::Track) || !snap.playing || !snap.can_seek
+    {
+        return None;
+    }
+    let duration = snap.duration_ms.filter(|&d| d >= 2_500)?;
+    let pos = estimated_position_ms(snap, now_ms)?;
+    let trigger = duration.saturating_sub(450);
+    Some(Duration::from_millis(trigger.saturating_sub(pos)))
+}
+
+fn was_near_track_end(snap: &MediaSnapshot, now_ms: u64) -> bool {
+    if !snap.playing {
+        return false;
+    }
+    let Some(duration) = snap.duration_ms.filter(|&d| d >= 2_500) else {
+        return false;
+    };
+    let Some(pos) = estimated_position_ms(snap, now_ms) else {
+        return false;
+    };
+    duration.saturating_sub(pos) <= 3_500
+}
+
+fn random_extra_skips(seed: u64) -> usize {
+    let mut x = seed ^ 0x9e37_79b9_7f4a_7c15;
+    x ^= x >> 12;
+    x ^= x << 25;
+    x ^= x >> 27;
+    ((x.wrapping_mul(0x2545_f491_4f6c_dd1d) >> 32) % 3) as usize + 1
+}
+
+fn source_id_of(session: &Session, sources: &[(Session, u32)]) -> u32 {
+    sources
+        .iter()
+        .find(|(s, _)| s == session)
+        .map_or(0, |(_, id)| *id)
+}
+
 fn run(
     tx: Sender<Msg>,
     rx: Receiver<Msg>,
@@ -180,9 +307,79 @@ fn run(
     let mut chosen: Option<Session> = None;
     // Title, artist and cover, re-read only when the app says they changed.
     let mut properties = Properties::default();
+    let mut fallbacks = Fallbacks::default();
+    let mut last_snap: Option<MediaSnapshot> = None;
+    let mut pending_refresh: Option<Instant> = None;
+    let mut loop_guard_until: Option<Instant> = None;
+    let mut shuffle_guard_until: Option<Instant> = None;
+    let mut skip_counter = 1u64;
     let _ = tx.send(Msg::Rebind);
 
-    for msg in rx {
+    let emit = |bound: &Option<Bound>,
+                properties: &Properties,
+                sources: &[(Session, u32)],
+                fallbacks: &Fallbacks,
+                last_snap: &mut Option<MediaSnapshot>| {
+        let next = bound
+            .as_ref()
+            .map(|b| snapshot(&b.session, properties, sources, fallbacks));
+        *last_snap = next.clone();
+        on_update(next);
+    };
+
+    loop {
+        let now_inst = Instant::now();
+        let wait_refresh = pending_refresh.map(|t| t.saturating_duration_since(now_inst));
+        let wait_repeat = bound.as_ref().zip(last_snap.as_ref()).and_then(|(b, snap)| {
+            let sid = source_id_of(&b.session, &sources);
+            let guard = loop_guard_until.is_some_and(|t| now_inst < t);
+            next_repeat_deadline(
+                snap,
+                fallbacks.emulated_repeat.get(&sid).copied(),
+                now_unix_ms(),
+                guard,
+            )
+        });
+        let timeout = match (wait_refresh, wait_repeat) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+
+        let msg = match timeout {
+            Some(dur) => match rx.recv_timeout(dur) {
+                Ok(m) => m,
+                Err(RecvTimeoutError::Timeout) => {
+                    let now_inst = Instant::now();
+                    if pending_refresh.is_some_and(|t| now_inst >= t) {
+                        pending_refresh = None;
+                        emit(&bound, &properties, &sources, &fallbacks, &mut last_snap);
+                    }
+                    if let (Some(b), Some(snap)) = (&bound, &last_snap) {
+                        let sid = source_id_of(&b.session, &sources);
+                        let guard = loop_guard_until.is_some_and(|t| now_inst < t);
+                        if next_repeat_deadline(
+                            snap,
+                            fallbacks.emulated_repeat.get(&sid).copied(),
+                            now_unix_ms(),
+                            guard,
+                        )
+                        .is_some_and(|d| d.is_zero())
+                        {
+                            loop_guard_until = Some(now_inst + Duration::from_secs(2));
+                            let _ = execute(&b.session, MediaCommand::Seek(0));
+                            pending_refresh = Some(now_inst + Duration::from_millis(200));
+                        }
+                    }
+                    continue;
+                }
+                Err(RecvTimeoutError::Disconnected) => break,
+            },
+            None => match rx.recv() {
+                Ok(m) => m,
+                Err(_) => break,
+            },
+        };
+
         match msg {
             Msg::Rebind => {
                 let sessions: Vec<Session> = manager
@@ -197,6 +394,7 @@ fn run(
                         next_id += 1;
                     }
                 }
+                fallbacks.retain(&sources);
                 if chosen.as_ref().is_some_and(|c| !sessions.contains(c)) {
                     chosen = None;
                 }
@@ -215,24 +413,53 @@ fn run(
                     unbind(bound.take());
                     bound = current.and_then(|s| bind(s, &tx).ok());
                     properties = Properties::default();
+                    pending_refresh = None;
                 }
                 if let Some(b) = &bound {
                     properties = Properties::read(&b.session);
                 }
-                on_update(
-                    bound
-                        .as_ref()
-                        .map(|b| snapshot(&b.session, &properties, &sources)),
-                );
+                emit(&bound, &properties, &sources, &fallbacks, &mut last_snap);
             }
             Msg::Refresh {
                 properties: changed,
             } => {
                 if let Some(b) = &bound {
+                    let prev_snap = last_snap.clone();
+                    let prev_title = properties.title.clone();
+                    let prev_artist = properties.artist.clone();
                     if changed {
                         properties = Properties::read(&b.session);
                     }
-                    on_update(Some(snapshot(&b.session, &properties, &sources)));
+                    let track_changed = changed
+                        && !prev_title.is_empty()
+                        && (properties.title != prev_title || properties.artist != prev_artist);
+                    if track_changed && let Some(prev) = prev_snap.as_ref() {
+                        let sid = source_id_of(&b.session, &sources);
+                        let now_inst = Instant::now();
+                        let near_end = was_near_track_end(prev, now_unix_ms());
+                        if near_end
+                            && fallbacks.emulated_repeat.get(&sid) == Some(&RepeatMode::Track)
+                            && loop_guard_until.is_none_or(|t| now_inst >= t)
+                        {
+                            loop_guard_until = Some(now_inst + Duration::from_secs(2));
+                            let _ = execute(&b.session, MediaCommand::Previous);
+                            let _ = execute(&b.session, MediaCommand::Seek(0));
+                            pending_refresh = Some(now_inst + Duration::from_millis(200));
+                        } else if near_end
+                            && fallbacks.emulated_shuffle.get(&sid) == Some(&true)
+                            && prev.can_next
+                            && shuffle_guard_until.is_none_or(|t| now_inst >= t)
+                        {
+                            shuffle_guard_until = Some(now_inst + Duration::from_secs(2));
+                            skip_counter = skip_counter.wrapping_add(1);
+                            let extra = random_extra_skips(now_unix_ms() ^ skip_counter);
+                            for _ in 0..extra {
+                                let _ = execute(&b.session, MediaCommand::Next);
+                            }
+                            pending_refresh = Some(now_inst + Duration::from_millis(200));
+                        }
+                    }
+                    emit(&bound, &properties, &sources, &fallbacks, &mut last_snap);
                 }
             }
             Msg::Command(MediaCommand::Select(id)) => {
@@ -242,10 +469,71 @@ fn run(
                 }
             }
             Msg::Command(command) => {
-                if let Some(b) = &bound
-                    && let Err(e) = execute(&b.session, command)
-                {
-                    log::warn!("media command {command:?} failed: {e}");
+                if let Some(b) = &bound {
+                    let sid = source_id_of(&b.session, &sources);
+                    let now_inst = Instant::now();
+                    match command {
+                        MediaCommand::SetShuffle(active) => match execute(&b.session, command) {
+                            Ok(true) => {
+                                fallbacks.emulated_shuffle.remove(&sid);
+                                fallbacks.native_shuffle.insert(sid, active);
+                                pending_refresh = Some(now_inst + Duration::from_millis(160));
+                                emit(&bound, &properties, &sources, &fallbacks, &mut last_snap);
+                            }
+                            Ok(false) | Err(_) => {
+                                fallbacks.native_shuffle.remove(&sid);
+                                let can_next = last_snap.as_ref().is_some_and(|s| s.can_next);
+                                if can_next {
+                                    fallbacks.emulated_shuffle.insert(sid, active);
+                                }
+                                emit(&bound, &properties, &sources, &fallbacks, &mut last_snap);
+                            }
+                        },
+                        MediaCommand::SetRepeat(mode) => match execute(&b.session, command) {
+                            Ok(true) => {
+                                fallbacks.emulated_repeat.remove(&sid);
+                                fallbacks.native_repeat.insert(sid, mode);
+                                pending_refresh = Some(now_inst + Duration::from_millis(160));
+                                emit(&bound, &properties, &sources, &fallbacks, &mut last_snap);
+                            }
+                            Ok(false) | Err(_) => {
+                                fallbacks.native_repeat.remove(&sid);
+                                let can_seek_track = last_snap
+                                    .as_ref()
+                                    .is_some_and(|s| s.can_seek && s.duration_ms.is_some());
+                                if can_seek_track {
+                                    match emulated_next_repeat(mode) {
+                                        Some(m) => {
+                                            fallbacks.emulated_repeat.insert(sid, m);
+                                        }
+                                        None => {
+                                            fallbacks.emulated_repeat.remove(&sid);
+                                        }
+                                    }
+                                }
+                                emit(&bound, &properties, &sources, &fallbacks, &mut last_snap);
+                            }
+                        },
+                        MediaCommand::Next => {
+                            if let Err(e) = execute(&b.session, command) {
+                                log::warn!("media command {command:?} failed: {e}");
+                            } else if fallbacks.emulated_shuffle.get(&sid) == Some(&true)
+                                && fallbacks.emulated_repeat.get(&sid) != Some(&RepeatMode::Track)
+                            {
+                                shuffle_guard_until = Some(now_inst + Duration::from_secs(2));
+                                skip_counter = skip_counter.wrapping_add(1);
+                                let extra = random_extra_skips(now_unix_ms() ^ skip_counter);
+                                for _ in 0..extra {
+                                    let _ = execute(&b.session, MediaCommand::Next);
+                                }
+                            }
+                        }
+                        _ => {
+                            if let Err(e) = execute(&b.session, command) {
+                                log::warn!("media command {command:?} failed: {e}");
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -312,6 +600,7 @@ fn snapshot(
     session: &Session,
     properties: &Properties,
     sources: &[(Session, u32)],
+    fallbacks: &Fallbacks,
 ) -> MediaSnapshot {
     let app_id = session
         .SourceAppUserModelId()
@@ -345,6 +634,43 @@ fn snapshot(
             .unwrap_or(0);
     }
 
+    let source = source_id_of(session, sources);
+    let can_seek = enabled(|c| c.IsPlaybackPositionEnabled()) && duration_ms.is_some();
+    let can_next = enabled(|c| c.IsNextEnabled());
+    let native_shuffle = info
+        .as_ref()
+        .and_then(|i| i.IsShuffleActive().ok())
+        .and_then(|v| v.Value().ok());
+    let native_repeat = info
+        .as_ref()
+        .and_then(|i| i.AutoRepeatMode().ok())
+        .and_then(|v| v.Value().ok())
+        .map(|m| match m {
+            AutoRepeat::Track => RepeatMode::Track,
+            AutoRepeat::List => RepeatMode::List,
+            _ => RepeatMode::None,
+        });
+    let fallback_shuffle = fallbacks
+        .emulated_shuffle
+        .get(&source)
+        .or_else(|| fallbacks.native_shuffle.get(&source))
+        .copied();
+    let fallback_repeat = fallbacks
+        .emulated_repeat
+        .get(&source)
+        .or_else(|| fallbacks.native_repeat.get(&source))
+        .copied();
+    let modes = effective_playback_modes(
+        native_shuffle,
+        native_repeat,
+        enabled(|c| c.IsShuffleEnabled()),
+        enabled(|c| c.IsRepeatEnabled()),
+        can_next,
+        can_seek && duration_ms.is_some(),
+        fallback_shuffle,
+        fallback_repeat,
+    );
+
     MediaSnapshot {
         app_id,
         title: properties.title.clone(),
@@ -354,25 +680,14 @@ fn snapshot(
         position_ms,
         duration_ms,
         position_at_ms,
-        can_seek: enabled(|c| c.IsPlaybackPositionEnabled()) && duration_ms.is_some(),
+        can_seek,
         can_previous: enabled(|c| c.IsPreviousEnabled()),
-        can_next: enabled(|c| c.IsNextEnabled()),
+        can_next,
         can_play_pause: enabled(|c| c.IsPlayPauseToggleEnabled()),
-        shuffle: info
-            .as_ref()
-            .and_then(|i| i.IsShuffleActive().ok())
-            .and_then(|v| v.Value().ok()),
-        repeat: info
-            .as_ref()
-            .and_then(|i| i.AutoRepeatMode().ok())
-            .and_then(|v| v.Value().ok())
-            .map(|m| match m {
-                AutoRepeat::Track => RepeatMode::Track,
-                AutoRepeat::List => RepeatMode::List,
-                _ => RepeatMode::None,
-            }),
-        can_shuffle: enabled(|c| c.IsShuffleEnabled()),
-        can_repeat: enabled(|c| c.IsRepeatEnabled()),
+        shuffle: modes.shuffle,
+        repeat: modes.repeat,
+        can_shuffle: modes.can_shuffle,
+        can_repeat: modes.can_repeat,
         artwork: properties.artwork.clone(),
         sources: sources
             .iter()
@@ -381,14 +696,11 @@ fn snapshot(
                 playing: if s == session { playing } else { is_playing(s) },
             })
             .collect(),
-        source: sources
-            .iter()
-            .find(|(s, _)| s == session)
-            .map_or(0, |(_, id)| *id),
+        source,
     }
 }
 
-fn execute(session: &Session, command: MediaCommand) -> windows::core::Result<()> {
+fn execute(session: &Session, command: MediaCommand) -> windows::core::Result<bool> {
     let done = match command {
         MediaCommand::PlayPause => session.TryTogglePlayPauseAsync()?.join()?,
         MediaCommand::Next => session.TrySkipNextAsync()?.join()?,
@@ -404,7 +716,7 @@ fn execute(session: &Session, command: MediaCommand) -> windows::core::Result<()
         }
         MediaCommand::SetShuffle(active) => session.TryChangeShuffleActiveAsync(active)?.join()?,
         // Handled by the worker: it picks the session.
-        MediaCommand::Select(_) => return Ok(()),
+        MediaCommand::Select(_) => return Ok(true),
         MediaCommand::SetRepeat(mode) => {
             let mode = match mode {
                 RepeatMode::None => AutoRepeat::None,
@@ -417,7 +729,7 @@ fn execute(session: &Session, command: MediaCommand) -> windows::core::Result<()
     if !done {
         log::info!("the media app declined {command:?}");
     }
-    Ok(())
+    Ok(done)
 }
 
 #[cfg(test)]
@@ -459,5 +771,97 @@ mod tests {
             timeline_ms(50_000_000, 150_000_000, 0),
             (Some(0), Some(10_000))
         );
+    }
+
+    #[test]
+    fn enables_shuffle_and_repeat_with_nullable_native_state_or_fallbacks() {
+        // Native controls enabled, but nullable WinRT state is None.
+        let m = effective_playback_modes(None, None, true, true, false, false, None, None);
+        assert_eq!(
+            m,
+            PlaybackModes {
+                shuffle: Some(false),
+                repeat: Some(RepeatMode::None),
+                can_shuffle: true,
+                can_repeat: true,
+            }
+        );
+
+        // Browser / SMTC app that disables both flags, but supports next and seek.
+        let m = effective_playback_modes(
+            None,
+            None,
+            false,
+            false,
+            true,
+            true,
+            Some(true),
+            Some(RepeatMode::Track),
+        );
+        assert_eq!(
+            m,
+            PlaybackModes {
+                shuffle: Some(true),
+                repeat: Some(RepeatMode::Track),
+                can_shuffle: true,
+                can_repeat: true,
+            }
+        );
+
+        // Native values always take precedence over fallback state.
+        let m = effective_playback_modes(
+            Some(false),
+            Some(RepeatMode::List),
+            false,
+            false,
+            true,
+            true,
+            Some(true),
+            Some(RepeatMode::Track),
+        );
+        assert_eq!(
+            m,
+            PlaybackModes {
+                shuffle: Some(false),
+                repeat: Some(RepeatMode::List),
+                can_shuffle: true,
+                can_repeat: true,
+            }
+        );
+    }
+
+    #[test]
+    fn computes_emulated_repeat_deadline_before_track_end() {
+        let snap = MediaSnapshot {
+            playing: true,
+            can_seek: true,
+            position_ms: Some(10_000),
+            duration_ms: Some(20_000),
+            position_at_ms: 1_000,
+            ..Default::default()
+        };
+        assert_eq!(
+            next_repeat_deadline(&snap, Some(RepeatMode::Track), 6_000, false),
+            Some(Duration::from_millis(4_550))
+        );
+        assert_eq!(
+            next_repeat_deadline(&snap, Some(RepeatMode::Track), 10_600, false),
+            Some(Duration::ZERO)
+        );
+        assert_eq!(
+            next_repeat_deadline(&snap, Some(RepeatMode::Track), 10_600, true),
+            None
+        );
+        assert_eq!(
+            next_repeat_deadline(&snap, Some(RepeatMode::None), 6_000, false),
+            None
+        );
+    }
+
+    #[test]
+    fn emulated_repeat_maps_list_and_track_to_track_and_none_to_off() {
+        assert_eq!(emulated_next_repeat(RepeatMode::List), Some(RepeatMode::Track));
+        assert_eq!(emulated_next_repeat(RepeatMode::Track), Some(RepeatMode::Track));
+        assert_eq!(emulated_next_repeat(RepeatMode::None), None);
     }
 }

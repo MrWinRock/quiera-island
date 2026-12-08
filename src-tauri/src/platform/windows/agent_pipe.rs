@@ -227,11 +227,12 @@ mod tests {
         received.recv_timeout(Duration::from_secs(2)).unwrap();
 
         if let Some(exe) = std::env::var_os("QUIERA_EXE") {
-            let mut hook = std::process::Command::new(exe)
+            let mut command = std::process::Command::new(exe);
+            command
                 .args(["--agent-event", "claude"])
-                .stdin(std::process::Stdio::piped())
-                .spawn()
-                .unwrap();
+                .stdin(std::process::Stdio::piped());
+            crate::platform::configure_background_command(&mut command);
+            let mut hook = command.spawn().unwrap();
             let event = r#"{"hook_event_name":"PreToolUse","session_id":"t1","cwd":"D:/code/demo","tool_name":"Edit","tool_input":{"file_path":"D:/code/demo/auth.ts","old_string":"SECRET"}}"#;
             hook.stdin
                 .take()

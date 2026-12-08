@@ -1,17 +1,24 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   agentKeyboard,
+  connectAgent,
   decideAgent,
   focusAgent,
+  getAgentsStatus,
   openAgentStep,
+  refreshAgentsUsage,
   type AgentAction,
   type AgentDecision,
   type AgentPick,
   type AgentSession,
+  type AgentsStatus,
   type AgentUsage,
+  type AgentUsageWindow,
 } from "../../ipc/agents";
+import { openSettings } from "../../ipc/settings";
 import type { Size } from "../../island/geometry";
-import { useT } from "../../i18n";
+import { localeOf, useLang, useT, type Lang } from "../../i18n";
+import { updateSettings, useSettings } from "../../settings/store";
 import { RING_IN_PILL_FROM, describe, fullest, minutesSince, needsYou, requestLine, span, stepKind, stepText, usageTone } from "./format";
 import { useAgentsNow } from "./store";
 import "./agents.css";
@@ -129,6 +136,7 @@ function usageDetails(u: AgentUsage, t: T, now: number): string {
 export function AgentsActivity({ session, more, usage }: { session: AgentSession; more: number; usage?: AgentUsage }) {
   const t = useT().agents;
   const now = useAgentsNow();
+  const alertOn = useSettings().agents.usageAlert;
   const limit = fullest(usage);
   return (
     <div className={`agent-activity ${tone(session)}`}>
@@ -136,12 +144,171 @@ export function AgentsActivity({ session, more, usage }: { session: AgentSession
         <AgentsIcon size={15} />
       </span>
       <span className="agent-activity-text">{describe(session, t)}</span>
-      {limit && limit.used >= RING_IN_PILL_FROM && (
+      {alertOn && limit && limit.used >= RING_IN_PILL_FROM && (
         <span className="agent-activity-usage" title={t.usage(Math.round(limit.used), t.window(limit.minutes))}>
           <UsageRing used={limit.used} size={14} />
         </span>
       )}
       <span className="agent-activity-side">{more > 0 ? `+${more}` : needsYou(session) ? session.project : t.duration(minutesSince(session.since, now))}</span>
+    </div>
+  );
+}
+
+function ProviderIcon({ agent, size = 15 }: { agent: string; size?: number }) {
+  if (agent === "claude") {
+    return (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" aria-hidden="true">
+        <path d="M12 2.5v19M4.2 7.5l15.6 9M19.8 7.5l-15.6 9M6.2 3.8l11.6 16.4M17.8 3.8 6.2 20.2" />
+      </svg>
+    );
+  }
+  if (agent === "codex") {
+    return (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M12 3.2a4.5 4.5 0 0 1 4.2 2.9 4.5 4.5 0 0 1 3 6.1 4.5 4.5 0 0 1-1.9 6.3 4.5 4.5 0 0 1-5.3 2.3 4.5 4.5 0 0 1-6.2-1.8 4.5 4.5 0 0 1-2.5-5.8 4.5 4.5 0 0 1 1.7-6.4A4.5 4.5 0 0 1 12 3.2Z" />
+        <polygon points="12,8.3 15.2,10.2 15.2,13.8 12,15.7 8.8,13.8 8.8,10.2" />
+      </svg>
+    );
+  }
+  return <AgentsIcon size={size} />;
+}
+
+const RefreshIcon = () => glyph(<path d="M20 11a8 8 0 1 0 2 5.3M20 4v7h-7" />, 13);
+const ServicesIcon = () => glyph(<path d="M4 7h10M18 7h2M4 12h4M12 12h8M4 17h12M20 17h0" />, 13);
+
+function formatClockTime(ms: number, lang: Lang): string {
+  return new Date(ms).toLocaleTimeString(localeOf(lang), { hour: "2-digit", minute: "2-digit", hour12: false });
+}
+
+function formatResetStamp(resetsAtSec: number, nowMs: number, lang: Lang): string {
+  const target = new Date(resetsAtSec * 1000);
+  const now = new Date(nowMs);
+  const locale = localeOf(lang);
+  const time = target.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit", hour12: false });
+  const sameDay =
+    target.getFullYear() === now.getFullYear() &&
+    target.getMonth() === now.getMonth() &&
+    target.getDate() === now.getDate();
+  if (sameDay) return time;
+  const diffDays = (target.getTime() - nowMs) / 86_400_000;
+  const weekday = target.toLocaleDateString(locale, { weekday: "short" });
+  if (diffDays < 7) return `${weekday} ${time}`;
+  const day = target.getDate();
+  const month = target.toLocaleDateString(locale, { month: "short" });
+  return `${weekday} ${day} ${month}`;
+}
+
+function UsageCard({ usage, now, lang }: { usage: AgentUsage; now: number; lang: Lang }) {
+  const t = useT().agents;
+  return (
+    <div className="usage-card" title={usageDetails(usage, t, now)}>
+      <div className="usage-card-head">
+        <span className="usage-card-title">
+          <span className="usage-card-icon">
+            <ProviderIcon agent={usage.agent} size={15} />
+          </span>
+          <strong>{t.providerName(usage.agent)}</strong>
+          {usage.plan && <span className="usage-card-plan">{usage.plan}</span>}
+        </span>
+        {usage.account && <span className="usage-card-account">{usage.account}</span>}
+      </div>
+      <div className="usage-card-rows">
+        {usage.windows.map((w: AgentUsageWindow, i: number) => {
+          const baseName = t.usageWindowLong(w.minutes);
+          const name = w.label ? `${baseName} · ${w.label}` : baseName;
+          const pct = Math.min(100, Math.max(0, w.used));
+          const toneClass = usageTone(w.used);
+          return (
+            <div key={`${w.minutes}:${w.label ?? i}`} className="usage-bar-item">
+              <div className="usage-bar-meta">
+                <span className="usage-bar-label">{name}</span>
+                {w.resetsAt && (
+                  <span className="usage-bar-reset">
+                    {t.resets(formatResetStamp(w.resetsAt, now, lang))}
+                  </span>
+                )}
+                <span className="usage-bar-pct">{Math.round(w.used)}%</span>
+              </div>
+              <div className="usage-bar-track">
+                <div
+                  className={`usage-bar-fill usage-bar-fill--${toneClass}`}
+                  style={{ width: `${pct.toFixed(1)}%` }}
+                />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/** Inline Services toggle panel for connecting/disconnecting Claude, Codex, and Antigravity. */
+function ServicesDrawer({ onClose }: { onClose(): void }) {
+  const t = useT().agents;
+  const [status, setStatus] = useState<AgentsStatus | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+
+  useEffect(() => {
+    getAgentsStatus().then(setStatus).catch(ignore);
+  }, []);
+
+  const list: Array<{ id: "codex" | "claude" | "antigravity"; name: string }> = [
+    { id: "codex", name: t.providerName("codex") },
+    { id: "claude", name: t.providerName("claude") },
+    { id: "antigravity", name: t.providerName("antigravity") },
+  ];
+
+  const toggle = (id: "codex" | "claude" | "antigravity", on: boolean) => {
+    setBusy(id);
+    connectAgent(id, on)
+      .then(setStatus)
+      .catch(ignore)
+      .finally(() => setBusy(null));
+  };
+
+  return (
+    <div className="usage-services-drawer" onClick={(e) => e.stopPropagation()}>
+      {list.map((svc) => {
+        const st = status?.[svc.id] ?? "off";
+        const on = st === "on";
+        const missing = st === "missing" || st === "unreadable";
+        return (
+          <div key={svc.id} className="usage-service-row">
+            <span className="usage-service-name">
+              <ProviderIcon agent={svc.id} size={14} />
+              <span>{svc.name}</span>
+            </span>
+            <span className="usage-service-right">
+              <span className="usage-service-state">
+                {missing ? t.serviceMissing : on ? t.serviceOn : t.serviceOff}
+              </span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={on}
+                disabled={missing || busy === svc.id}
+                className={`usage-switch usage-switch--sm ${on ? "usage-switch--on" : ""}`}
+                onClick={press(() => toggle(svc.id, !on))}
+              >
+                <span className="usage-switch-thumb" />
+              </button>
+            </span>
+          </div>
+        );
+      })}
+      <div className="usage-services-foot">
+        <button
+          type="button"
+          className="usage-pill-btn"
+          onClick={press(() => {
+            openSettings().catch(ignore);
+            onClose();
+          })}
+        >
+          {t.serviceSettings} ↗
+        </button>
+      </div>
     </div>
   );
 }
@@ -499,58 +666,149 @@ export function AgentsPanel({
   rows: readonly AgentSession[];
   focusId: string | null;
   steps: number;
-  /** Each AI's limits, shown above the sessions. */
+  /** Each AI's limits, shown as cards. */
   usage: readonly AgentUsage[];
   onFocus(id: string): void;
   /** A permission or a question waits: show its card (the island closes on it). */
   onShow(): void;
 }) {
   const t = useT().agents;
+  const lang = useLang();
   const now = useAgentsNow();
-  if (rows.length === 0 && usage.length === 0) return <div className="agent-empty">{t.empty}</div>;
+  const settings = useSettings();
+  const alertOn = settings.agents.usageAlert;
+  const [refreshing, setRefreshing] = useState(false);
+  const [servicesOpen, setServicesOpen] = useState(false);
+
+  const latestUpdated = usage.reduce((acc, u) => Math.max(acc, u.updated || 0), 0);
+  const orderedUsage = [...usage].sort((a, b) => {
+    const rank = (name: string) => (name === "codex" ? 0 : name === "claude" ? 1 : name === "antigravity" ? 2 : 3);
+    return rank(a.agent) - rank(b.agent) || a.agent.localeCompare(b.agent);
+  });
+
+  const toggleAlert = () => {
+    updateSettings((old) => ({
+      ...old,
+      agents: { ...old.agents, usageAlert: !alertOn },
+    })).catch(ignore);
+  };
+
+  const refresh = () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    refreshAgentsUsage()
+      .catch(ignore)
+      .finally(() => setRefreshing(false));
+  };
+
   return (
-    <div className="agent-panel">
-      {usage.length > 0 && <UsageRow usage={usage} />}
-      {rows.length === 0 && <div className="agent-empty agent-empty--short">{t.empty}</div>}
-      {rows.map((s) => {
-        const open = s.id === focusId;
-        return (
-          <div key={s.id} className={`agent-session ${open ? "agent-session--open" : ""}`} onPointerEnter={() => onFocus(s.id)}>
-            <div className={`agent-row ${tone(s)} ${s.canFocus ? "agent-row--link" : ""}`} title={s.canFocus ? t.open : undefined} onClick={s.canFocus ? press(() => focus(s)) : (e) => e.stopPropagation()}>
-              <span className="agent-dot" />
-              <span className="agent-text">
-                <span className="agent-title">
-                  {s.project}
-                  <span className="agent-name">{t.name(s.agent)}</span>
-                </span>
-                <span className="agent-sub">{s.request ? requestSummary(s, t) : describe(s, t)}</span>
-              </span>
-              {s.request ? (
-                <button className="agent-button agent-button--main agent-button--small" onClick={press(onShow)}>
-                  {t.show}
-                </button>
-              ) : (
-                <span className="agent-time">{t.duration(minutesSince(s.since, now))}</span>
-              )}
+    <div className="agent-panel" onClick={(e) => e.stopPropagation()}>
+      <div className="usage-header">
+        <label className="usage-alert-toggle" onClick={(e) => e.stopPropagation()}>
+          <span>{t.usageAlertLabel}</span>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={alertOn}
+            className={`usage-switch ${alertOn ? "usage-switch--on" : ""}`}
+            onClick={press(toggleAlert)}
+          >
+            <span className="usage-switch-thumb" />
+          </button>
+        </label>
+        <div className="usage-header-actions">
+          {latestUpdated > 0 && (
+            <span className="usage-updated">{t.usageUpdated(formatClockTime(latestUpdated, lang))}</span>
+          )}
+          <button
+            type="button"
+            className={`usage-icon-btn ${refreshing ? "usage-icon-btn--spin" : ""}`}
+            aria-label={t.usageRefresh}
+            title={t.usageRefresh}
+            onClick={press(refresh)}
+          >
+            <RefreshIcon />
+          </button>
+          <button
+            type="button"
+            className={`usage-pill-btn ${servicesOpen ? "usage-pill-btn--on" : ""}`}
+            aria-expanded={servicesOpen}
+            onClick={press(() => setServicesOpen((v) => !v))}
+          >
+            <ServicesIcon />
+            <span>{t.usageServices}</span>
+          </button>
+        </div>
+      </div>
+
+      {servicesOpen ? (
+        <ServicesDrawer onClose={() => setServicesOpen(false)} />
+      ) : (
+        <>
+          {orderedUsage.length > 0 && (
+            <div className={`usage-grid ${orderedUsage.length === 1 ? "usage-grid--single" : ""}`}>
+              {orderedUsage.map((u) => (
+                <UsageCard key={u.agent} usage={u} now={now} lang={lang} />
+              ))}
             </div>
-            {open && (s.context != null || steps > 0) && (
-              <div className="agent-steps">
-                {s.context != null && (
-                  <div className="agent-step agent-context">
-                    <span className="agent-step-icon">
-                      <UsageRing used={s.context} size={13} />
-                    </span>
-                    <span className="agent-step-text">{t.context(Math.round(s.context))}</span>
+          )}
+
+          {rows.length === 0 && orderedUsage.length === 0 && (
+            <div className="agent-empty">{t.empty}</div>
+          )}
+
+          {rows.length > 0 && (
+            <div className="agent-sessions-block">
+              {orderedUsage.length > 0 && (
+                <div className="agent-sessions-divider">
+                  <span />
+                  <em>{t.usageSessions}</em>
+                  <span />
+                </div>
+              )}
+              {rows.map((s) => {
+                const open = s.id === focusId;
+                return (
+                  <div key={s.id} className={`agent-session ${open ? "agent-session--open" : ""}`} onPointerEnter={() => onFocus(s.id)}>
+                    <div className={`agent-row ${tone(s)} ${s.canFocus ? "agent-row--link" : ""}`} title={s.canFocus ? t.open : undefined} onClick={s.canFocus ? press(() => focus(s)) : (e) => e.stopPropagation()}>
+                      <span className="agent-dot" />
+                      <span className="agent-text">
+                        <span className="agent-title">
+                          {s.project}
+                          <span className="agent-name">{t.name(s.agent)}</span>
+                        </span>
+                        <span className="agent-sub">{s.request ? requestSummary(s, t) : describe(s, t)}</span>
+                      </span>
+                      {s.request ? (
+                        <button className="agent-button agent-button--main agent-button--small" onClick={press(onShow)}>
+                          {t.show}
+                        </button>
+                      ) : (
+                        <span className="agent-time">{t.duration(minutesSince(s.since, now))}</span>
+                      )}
+                    </div>
+                    {open && (s.context != null || steps > 0) && (
+                      <div className="agent-steps">
+                        {s.context != null && (
+                          <div className="agent-step agent-context">
+                            <span className="agent-step-icon">
+                              <UsageRing used={s.context} size={13} />
+                            </span>
+                            <span className="agent-step-text">{t.context(Math.round(s.context))}</span>
+                          </div>
+                        )}
+                        {s.recent.slice(0, steps).map((step, i) => (
+                          <Step key={`${step.at}:${i}`} session={s} step={step} index={i} />
+                        ))}
+                      </div>
+                    )}
                   </div>
-                )}
-                {s.recent.slice(0, steps).map((step, i) => (
-                  <Step key={`${step.at}:${i}`} session={s} step={step} index={i} />
-                ))}
-              </div>
-            )}
-          </div>
-        );
-      })}
+                );
+              })}
+            </div>
+          )}
+        </>
+      )}
     </div>
   );
 }

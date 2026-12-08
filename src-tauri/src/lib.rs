@@ -163,6 +163,7 @@ pub fn run() {
             agents::agents_focus,
             agents::agents_open,
             agents::agents_usage,
+            agents::agents_refresh_usage,
             agents::agents_quiet,
             agents::agents_sound,
             agents::agents_keyboard,

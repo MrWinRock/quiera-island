@@ -1,13 +1,26 @@
+use crate::performance::NamedValue;
 use std::collections::{BTreeMap, HashMap};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::LUID;
-use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIAdapter1, IDXGIFactory4};
+use windows::Win32::Graphics::Dxgi::{
+    CreateDXGIFactory1, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, DXGI_QUERY_VIDEO_MEMORY_INFO,
+    IDXGIAdapter1, IDXGIAdapter3, IDXGIFactory4,
+};
 use windows::Win32::System::Performance::{
     PDH_CSTATUS_NEW_DATA, PDH_CSTATUS_VALID_DATA, PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE,
     PDH_HCOUNTER, PDH_HQUERY, PDH_MORE_DATA, PdhAddEnglishCounterW, PdhCloseQuery,
     PdhCollectQueryData, PdhGetFormattedCounterArrayW, PdhOpenQueryW,
 };
-use windows::core::w;
+use windows::core::{Interface, w};
+
+pub(super) struct GpuSample {
+    pub utilization: f64,
+    pub adapter: String,
+    pub vram_used: Option<u64>,
+    pub vram_total: Option<u64>,
+    pub engines: Vec<NamedValue>,
+    pub processes: Vec<(u32, f64)>,
+}
 
 #[derive(Default)]
 pub(super) struct GpuSampler {
@@ -17,7 +30,7 @@ pub(super) struct GpuSampler {
 }
 
 impl GpuSampler {
-    pub(super) fn sample(&mut self) -> Option<(f64, String)> {
+    pub(super) fn sample(&mut self, details: bool) -> Option<GpuSample> {
         if self.query.is_none() {
             if self.retry_after.is_some_and(|time| Instant::now() < time) {
                 return None;
@@ -32,12 +45,30 @@ impl GpuSampler {
             self.query = None;
             return None;
         }
-        let (luid, value) = query.busiest()?;
+        let breakdown = query.collect_breakdown()?;
+        let luid = breakdown.luid;
         let name = self
             .names
             .entry(luid)
-            .or_insert_with(|| adapter_name(luid).unwrap_or_else(|| format!("GPU {luid:016X}")));
-        Some((value, name.clone()))
+            .or_insert_with(|| adapter_name(luid).unwrap_or_else(|| format!("GPU {luid:016X}")))
+            .clone();
+        let (vram_used, vram_total) = if details {
+            adapter_vram(luid).unzip()
+        } else {
+            (None, None)
+        };
+        Some(GpuSample {
+            utilization: breakdown.utilization,
+            adapter: name,
+            vram_used,
+            vram_total,
+            engines: if details { breakdown.engines } else { Vec::new() },
+            processes: if details {
+                breakdown.processes
+            } else {
+                Vec::new()
+            },
+        })
     }
 }
 
@@ -55,6 +86,13 @@ impl Drop for Query {
         // Closing a query also releases its counters.
         unsafe { PdhCloseQuery(self.handle) };
     }
+}
+
+struct EngineBreakdown {
+    luid: u64,
+    utilization: f64,
+    engines: Vec<NamedValue>,
+    processes: Vec<(u32, f64)>,
 }
 
 impl Query {
@@ -82,7 +120,7 @@ impl Query {
         }
     }
 
-    fn busiest(&self) -> Option<(u64, f64)> {
+    fn collect_breakdown(&self) -> Option<EngineBreakdown> {
         unsafe {
             let mut bytes = 0;
             let mut count = 0;
@@ -115,70 +153,168 @@ impl Query {
             if status != 0 {
                 return None;
             }
-            let readings = buffer.get(..count as usize)?.iter().filter_map(|item| {
-                if !matches!(
-                    item.FmtValue.CStatus,
-                    PDH_CSTATUS_VALID_DATA | PDH_CSTATUS_NEW_DATA
-                ) || item.szName.is_null()
-                {
-                    return None;
-                }
-                Some((
-                    item.szName.to_string().ok()?,
-                    item.FmtValue.Anonymous.doubleValue,
-                ))
-            });
-            busiest_engine(readings)
+            let readings: Vec<(String, f64)> = buffer
+                .get(..count as usize)?
+                .iter()
+                .filter_map(|item| {
+                    if !matches!(
+                        item.FmtValue.CStatus,
+                        PDH_CSTATUS_VALID_DATA | PDH_CSTATUS_NEW_DATA
+                    ) || item.szName.is_null()
+                    {
+                        return None;
+                    }
+                    Some((
+                        item.szName.to_string().ok()?,
+                        item.FmtValue.Anonymous.doubleValue,
+                    ))
+                })
+                .collect();
+            aggregate_gpu(readings.iter().map(|(s, v)| (s.as_str(), *v)))
         }
     }
 }
 
-fn engine_id(instance: &str) -> Option<(u64, u32, u32)> {
+struct ParsedEngine<'a> {
+    pid: u32,
+    luid: u64,
+    physical: u32,
+    engine: u32,
+    kind: &'a str,
+}
+
+fn parse_instance(instance: &str) -> Option<ParsedEngine<'_>> {
     // pid_123_luid_0x00000000_0x0000ABCD_phys_0_eng_1_engtype_Copy
-    let (_, suffix) = instance.split_once("_luid_")?;
+    let rest = instance.strip_prefix("pid_")?;
+    let (pid_str, suffix) = rest.split_once("_luid_")?;
     let (high, suffix) = suffix.split_once('_')?;
     let (low, suffix) = suffix.split_once("_phys_")?;
     let (physical, suffix) = suffix.split_once("_eng_")?;
-    let (engine, _) = suffix.split_once("_engtype_")?;
+    let (engine, kind) = suffix.split_once("_engtype_")?;
     let hex = |value: &str| u32::from_str_radix(value.strip_prefix("0x")?, 16).ok();
     let luid = (u64::from(hex(high)?) << 32) | u64::from(hex(low)?);
-    Some((luid, physical.parse().ok()?, engine.parse().ok()?))
+    Some(ParsedEngine {
+        pid: pid_str.parse().ok()?,
+        luid,
+        physical: physical.parse().ok()?,
+        engine: engine.parse().ok()?,
+        kind,
+    })
 }
 
+fn engine_label(kind: &str) -> String {
+    match kind {
+        "3D" => "3D".into(),
+        "Copy" => "Copy".into(),
+        "VideoDecode" => "Video Decode".into(),
+        "VideoEncode" => "Video Encode".into(),
+        "VideoProcessing" => "Video Proc".into(),
+        "Compute" | "Compute_0" | "Compute_1" => "Compute".into(),
+        other => other.replace('_', " "),
+    }
+}
+
+fn aggregate_gpu<'a>(
+    readings: impl IntoIterator<Item = (&'a str, f64)>,
+) -> Option<EngineBreakdown> {
+    let mut engines: BTreeMap<(u64, u32, u32), f64> = BTreeMap::new();
+    let mut by_luid_kind: HashMap<(u64, String), f64> = HashMap::new();
+    let mut by_luid_pid: HashMap<(u64, u32), f64> = HashMap::new();
+
+    for (name, value) in readings {
+        if !value.is_finite() || value < 0.0 {
+            continue;
+        }
+        let Some(p) = parse_instance(name) else {
+            continue;
+        };
+        *engines.entry((p.luid, p.physical, p.engine)).or_insert(0.0) += value;
+        *by_luid_kind
+            .entry((p.luid, engine_label(p.kind)))
+            .or_insert(0.0) += value;
+        if p.pid > 0 && value > 0.0 {
+            let entry = by_luid_pid.entry((p.luid, p.pid)).or_insert(0.0);
+            *entry = (*entry + value).min(100.0);
+        }
+    }
+
+    let ((luid, _, _), max_val) = engines
+        .into_iter()
+        .max_by(|a, b| a.1.total_cmp(&b.1))?;
+    let utilization = max_val.min(100.0);
+
+    let mut kind_list: Vec<NamedValue> = by_luid_kind
+        .into_iter()
+        .filter(|((id, _), _)| *id == luid)
+        .map(|((_, name), val)| NamedValue {
+            name,
+            value: val.min(100.0),
+        })
+        .collect();
+    kind_list.sort_by(|a, b| b.value.total_cmp(&a.value).then(a.name.cmp(&b.name)));
+    kind_list.truncate(4);
+
+    let mut processes: Vec<(u32, f64)> = by_luid_pid
+        .into_iter()
+        .filter(|((id, _), _)| *id == luid)
+        .map(|((_, pid), val)| (pid, val))
+        .collect();
+    processes.sort_unstable_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+
+    Some(EngineBreakdown {
+        luid,
+        utilization,
+        engines: kind_list,
+        processes,
+    })
+}
+
+#[cfg(test)]
 fn busiest_engine<S: AsRef<str>>(
     readings: impl IntoIterator<Item = (S, f64)>,
 ) -> Option<(u64, f64)> {
-    let mut engines = BTreeMap::new();
-    for (name, value) in readings {
-        if value.is_finite()
-            && value >= 0.0
-            && let Some(key) = engine_id(name.as_ref())
-        {
-            *engines.entry(key).or_insert(0.0) += value;
-        }
-    }
-    engines
+    let owned: Vec<(String, f64)> = readings
         .into_iter()
-        .max_by(|a, b| a.1.total_cmp(&b.1))
-        .map(|((luid, _, _), value)| (luid, value.min(100.0)))
+        .map(|(s, v)| (s.as_ref().to_string(), v))
+        .collect();
+    aggregate_gpu(owned.iter().map(|(s, v)| (s.as_str(), *v))).map(|b| (b.luid, b.utilization))
 }
 
-fn adapter_name(id: u64) -> Option<String> {
+fn adapter_by_luid(id: u64) -> Option<IDXGIAdapter1> {
     let luid = LUID {
         HighPart: (id >> 32) as i32,
         LowPart: id as u32,
     };
-    let desc = unsafe {
+    unsafe {
         let factory: IDXGIFactory4 = CreateDXGIFactory1().ok()?;
-        let adapter: IDXGIAdapter1 = factory.EnumAdapterByLuid(luid).ok()?;
-        adapter.GetDesc1().ok()?
-    };
+        factory.EnumAdapterByLuid(luid).ok()
+    }
+}
+
+fn adapter_name(id: u64) -> Option<String> {
+    let adapter = adapter_by_luid(id)?;
+    let desc = unsafe { adapter.GetDesc1().ok()? };
     let end = desc
         .Description
         .iter()
         .position(|&c| c == 0)
         .unwrap_or(desc.Description.len());
     Some(String::from_utf16_lossy(&desc.Description[..end])).filter(|name| !name.is_empty())
+}
+
+fn adapter_vram(id: u64) -> Option<(u64, u64)> {
+    let adapter = adapter_by_luid(id)?;
+    let desc = unsafe { adapter.GetDesc1().ok()? };
+    let adapter3: IDXGIAdapter3 = adapter.cast().ok()?;
+    let mut mem = DXGI_QUERY_VIDEO_MEMORY_INFO::default();
+    unsafe { adapter3.QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &mut mem) }.ok()?;
+    let dedicated = desc.DedicatedVideoMemory as u64;
+    let total = if dedicated > 0 {
+        dedicated
+    } else {
+        mem.Budget.max(desc.SharedSystemMemory as u64)
+    };
+    (total > 0).then_some((mem.CurrentUsage.min(total), total))
 }
 
 #[cfg(test)]

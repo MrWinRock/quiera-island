@@ -54,7 +54,7 @@ export function createMonitor(collect = performanceSnapshot) {
       }
       const history = state.history.filter(s => s.at >= at - HISTORY_MS && s.at <= at);
       history.push({ at, session: request.session, snapshot });
-      const processMetric = request.panel && (metric === "cpu" || metric === "memory") ? metric : null;
+      const processMetric = request.panel && (metric === "cpu" || metric === "memory" || metric === "gpu") ? metric : null;
       const processObservations =
         processMetric === null
           ? 0

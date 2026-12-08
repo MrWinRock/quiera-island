@@ -4,7 +4,7 @@
  * state, so the play button answers before the app confirms.
  */
 import { useSyncExternalStore } from "react";
-import { getMedia, onMedia, type MediaState } from "../../ipc/media";
+import { getMedia, onMedia, type MediaState, type RepeatMode } from "../../ipc/media";
 import { extractAccent, NEUTRAL_ACCENT } from "./accent";
 
 export interface MediaSnapshot {
@@ -54,6 +54,18 @@ export function startMedia(): void {
 export function setOptimisticPlaying(playing: boolean): void {
   if (!snapshot.state) return;
   publish({ ...snapshot, state: { ...snapshot.state, playing } });
+}
+
+/** Flips the shuffle state at once; the next backend state confirms or corrects it. */
+export function setOptimisticShuffle(shuffle: boolean): void {
+  if (!snapshot.state) return;
+  publish({ ...snapshot, state: { ...snapshot.state, shuffle } });
+}
+
+/** Advances the repeat state at once; the next backend state confirms or corrects it. */
+export function setOptimisticRepeat(repeat: RepeatMode): void {
+  if (!snapshot.state) return;
+  publish({ ...snapshot, state: { ...snapshot.state, repeat } });
 }
 
 function subscribe(listener: () => void) {
