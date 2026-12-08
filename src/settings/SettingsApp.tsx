@@ -469,7 +469,8 @@ function Agents({ settings, save }: { settings: Settings; save: ReturnType<typeo
   }, []);
   const claude = status?.claude;
   const codex = status?.codex;
-  const change = (agent: "claude" | "codex", on: boolean) => {
+  const antigravity = status?.antigravity;
+  const change = (agent: "claude" | "codex" | "antigravity", on: boolean) => {
     setBusy(true);
     setError(null);
     // Chosen here: the island no longer needs to offer it.
@@ -482,7 +483,8 @@ function Agents({ settings, save }: { settings: Settings; save: ReturnType<typeo
   const unusable = (s: HookStatus | undefined) => !s || s === "missing" || s === "unreadable";
   const claudeNote = claude === "missing" ? t.missing : claude === "unreadable" ? t.unreadable : claude === "on" ? t.restart : null;
   const codexNote = codex === "missing" ? t.codexMissing : codex === "unreadable" ? t.unreadable : null;
-  const any = claude === "on" || codex === "on";
+  const antigravityNote = antigravity === "missing" ? t.antigravityMissing : antigravity === "unreadable" ? t.unreadable : null;
+  const any = claude === "on" || codex === "on" || antigravity === "on";
   return (
     <>
       <Group>
@@ -509,6 +511,18 @@ function Agents({ settings, save }: { settings: Settings; save: ReturnType<typeo
           disabled={unusable(codex)}
         >
           <Toggle on={codex === "on"} onChange={(on) => change("codex", on)} label={t.codex} disabled={busy || unusable(codex)} />
+        </Row>
+        <Row
+          title={t.antigravity}
+          description={
+            <>
+              {t.antigravityHint}
+              {antigravityNote && <span className="agents-note">{antigravityNote}</span>}
+            </>
+          }
+          disabled={unusable(antigravity)}
+        >
+          <Toggle on={antigravity === "on"} onChange={(on) => change("antigravity", on)} label={t.antigravity} disabled={busy || unusable(antigravity)} />
         </Row>
         {error && <div className="agents-note agents-note--error agents-error">{t.failed(error)}</div>}
       </Group>

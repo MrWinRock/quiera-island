@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CALENDAR_ACTIVITY, CALENDAR_PEEK, initialState, NOTIFICATION_PEEK, reduce, TIMER_ACTIVITY, surfaceOf, type IslandEvent, type IslandState } from "./island-machine";
+import { AGENTS_ACTIVITY, CALENDAR_ACTIVITY, CALENDAR_PEEK, initialState, NOTIFICATION_PEEK, reduce, shownActivity, TIMER_ACTIVITY, surfaceOf, type IslandEvent, type IslandState } from "./island-machine";
 
 function run(...events: IslandEvent[]): IslandState {
   return events.reduce(reduce, initialState);
@@ -132,10 +132,24 @@ describe("visibility", () => {
 });
 
 describe("tabs", () => {
-  it("opens at home and switches tab while open", () => {
+  it("keeps the latest selected tab after closing and reopening", () => {
     const s = run({ type: "press" }, { type: "tab.select", tab: "shelf" });
     expect(s.tab).toBe("shelf");
-    expect(reduce(reduce(s, { type: "close" }), { type: "press" }).tab).toBe("home");
+    expect(reduce(reduce(s, { type: "close" }), { type: "press" }).tab).toBe("shelf");
+  });
+
+  it("keeps music active on the notch after selecting home while an agent is working", () => {
+    const workingAgent = { type: "activity.set", activity: { id: AGENTS_ACTIVITY, priority: 12 } } as const;
+    const waitingAgent = { type: "activity.set", activity: { id: AGENTS_ACTIVITY, priority: 40 } } as const;
+    const pickedMusic = run(music, workingAgent, { type: "hover.start" }, { type: "press" }, { type: "tab.select", tab: "home" }, { type: "hover.end" });
+    expect(shownActivity(pickedMusic.activities, pickedMusic.pinnedTab)?.id).toBe("media");
+    expect(reduce(pickedMusic, { type: "press" }).tab).toBe("home");
+
+    // An agent needing approval still surfaces on the closed notch until answered.
+    const urgent = reduce(pickedMusic, waitingAgent);
+    expect(shownActivity(urgent.activities, urgent.pinnedTab)?.id).toBe(AGENTS_ACTIVITY);
+    const resumed = reduce(urgent, workingAgent);
+    expect(shownActivity(resumed.activities, resumed.pinnedTab)?.id).toBe("media");
   });
 
   it("ignores a tab change while closed", () => {

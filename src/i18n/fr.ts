@@ -147,7 +147,7 @@ export const fr = {
     denied: "Windows bloque la caméra : Paramètres › Confidentialité et sécurité › Caméra › « Autoriser les applications de bureau ».",
   },
   agents: {
-    name: (agent: string) => (agent === "claude" ? "Claude" : agent === "codex" ? "Codex" : agent),
+    name: (agent: string) => (agent === "claude" ? "Claude" : agent === "codex" ? "Codex" : agent === "antigravity" ? "Antigravity" : agent),
     needsYou: "Attend ton accord",
     asks: "Te pose une question",
     done: "Terminé",
@@ -366,6 +366,9 @@ export const fr = {
       codex: "Codex",
       codexHint: "L'île suit Codex comme Claude Code. Une fois activé, ouvre Codex et accepte les nouveaux hooks (commande /hooks, puis « Trust all »).",
       codexMissing: "Codex n'est pas installé sur ce PC : son dossier .codex est introuvable.",
+      antigravity: "Antigravity",
+      antigravityHint: "L'île suit les sessions Antigravity, demande l'accord pour les outils et lit ton quota 5 h / semaine via agy. Quiera ajoute son hook dans ~/.gemini/config/hooks.json sans toucher aux tiens.",
+      antigravityMissing: "Antigravity n'est pas installé sur ce PC : son dossier .gemini est introuvable.",
       phone: "Répondre depuis le téléphone",
       phoneHint: "Scanne le code avec ton téléphone, sur le même Wi-Fi que le PC : une page affiche les demandes de tes agents, à autoriser ou refuser. Les commandes risquées, les questions et les plans se valident sur le PC. Le lien marche 8 h.",
       phoneShow: "Afficher le QR code",
@@ -373,7 +376,7 @@ export const fr = {
       phoneOpen: "Garde la page ouverte sur le téléphone : elle vibre quand une demande arrive.",
       launchHow: "Dans le lanceur (Alt+Espace), tape « claude » ou « codex » puis ta demande : un terminal s'ouvre avec l'agent au travail.",
       usage: "Afficher le quota des IA",
-      usageHint: "Un cercle montre la part utilisée de chaque limite : 5 h et semaine pour Claude (abonnement Pro ou Max), celles de ton offre pour Codex.",
+      usageHint: "Un cercle montre la part utilisée de chaque limite : 5 h et semaine pour Claude, Codex et Antigravity.",
     },
     tabs: {
       home: "Accueil",

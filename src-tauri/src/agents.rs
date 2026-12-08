@@ -34,6 +34,8 @@ pub const STATUS_ARG: &str = "--agent-status";
 const USAGE_EVENT: &str = "agents://usage";
 /// How often Codex's own record of its limits is read.
 const READ_CODEX_EVERY: Duration = Duration::from_secs(60);
+/// How often Antigravity's quota is read (`agy usage --json`).
+const READ_ANTIGRAVITY_EVERY: Duration = Duration::from_secs(120);
 /// Lines of a change shown on the island, at most.
 const MAX_DIFF_LINES: usize = 40;
 const SESSIONS_EVENT: &str = "agents://sessions";
@@ -310,6 +312,66 @@ pub fn codex_usage(limits: &Value) -> Vec<UsageWindow> {
         .collect()
 }
 
+/// Antigravity's quota from `agy usage --json`: five-hour and weekly buckets
+/// across model groups, keeping the fullest bucket per window length.
+pub fn antigravity_usage(report: &Value) -> Vec<UsageWindow> {
+    let Some(groups) = report
+        .get("command")
+        .and_then(|c| c.get("data"))
+        .and_then(|d| d.get("groups"))
+        .and_then(Value::as_array)
+    else {
+        return Vec::new();
+    };
+    let mut by_window: HashMap<u32, UsageWindow> = HashMap::new();
+    for group in groups {
+        let Some(buckets) = group.get("buckets").and_then(Value::as_array) else {
+            continue;
+        };
+        for bucket in buckets {
+            let minutes = match bucket.get("window").and_then(Value::as_str) {
+                Some("5h") => 300,
+                Some("daily") => 1440,
+                Some("weekly") => 10080,
+                Some("monthly") => 43200,
+                _ => continue,
+            };
+            let Some(remaining) = bucket.get("remaining_fraction").and_then(Value::as_f64) else {
+                continue;
+            };
+            let used = ((1.0 - remaining) * 100.0).clamp(0.0, 100.0);
+            let resets_at = bucket
+                .get("reset_time")
+                .and_then(Value::as_str)
+                .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+                .map(|dt| dt.timestamp())
+                .filter(|&secs| secs > 0)
+                .map(|secs| secs as u64);
+            let candidate = UsageWindow {
+                minutes,
+                used,
+                resets_at,
+                full_in: None,
+            };
+            let replace = match by_window.get(&minutes) {
+                None => true,
+                Some(current) => {
+                    candidate.used > current.used
+                        || (candidate.used == current.used
+                            && candidate.resets_at.is_some()
+                            && current.resets_at.is_none())
+                }
+            };
+            if replace {
+                by_window.insert(minutes, candidate);
+            }
+        }
+    }
+    let mut windows: Vec<UsageWindow> = by_window.into_values().collect();
+    windows.sort_by_key(|w| w.minutes);
+    windows
+}
+
 /// Run as Claude Code's status line: passes the usage of its limits to the
 /// island, and prints nothing (Claude Code shows no status line by default).
 pub fn run_status(source: &str) {
@@ -437,11 +499,37 @@ pub fn run_hook(source: &str) {
         return;
     };
     let reply = crate::platform::send_agent_message(&line, asks);
-    if let Some(answer) = reply.and_then(|r| claude_output(&r, &event, source)) {
+    let answer = if source == "antigravity" {
+        antigravity_output(reply.as_deref())
+    } else {
+        reply.and_then(|r| claude_output(&r, &event, source))
+    };
+    if let Some(answer) = answer {
         let mut out = std::io::stdout();
         let _ = out.write_all(answer.as_bytes());
         let _ = out.flush();
     }
+}
+
+/// The island's answer as Antigravity's `PreToolUse` hook reads it (protojson).
+/// Returns `{}` when no override was decided (lets Antigravity apply its own policy).
+pub fn antigravity_output(reply: Option<&str>) -> Option<String> {
+    let Some(reply) = reply else {
+        return Some("{}".into());
+    };
+    let Ok(reply) = serde_json::from_str::<Value>(reply) else {
+        return Some("{}".into());
+    };
+    let output = match reply.get("behavior").and_then(Value::as_str) {
+        Some("allow") => json!({ "decision": "allow" }),
+        Some("deny") => json!({
+            "decision": "deny",
+            "reason": "The user denied this from the Quiera island.",
+        }),
+        Some("terminal") => json!({ "decision": "ask" }),
+        _ => json!({}),
+    };
+    Some(output.to_string())
 }
 
 /// The island's answer (`{"behavior":"allow","answers":[[0]]}`), as the
@@ -552,8 +640,227 @@ fn lines(text: &str) -> u32 {
     }
 }
 
-/// The few fields of a Claude Code hook event the island shows.
+/// Whether an Antigravity `PreToolUse` tool call should ask for island approval
+/// when island approvals are turned on. Read-only inspection tools pass straight through.
+fn antigravity_needs_approval(raw_tool: &str) -> bool {
+    matches!(
+        raw_tool,
+        "run_command"
+            | "write_file"
+            | "write_to_file"
+            | "edit_file"
+            | "replace_file_content"
+            | "multi_replace_file_content"
+            | "call_mcp_tool"
+            | "read_url_content"
+    )
+}
+
+/// Maps Antigravity's tool names to Quiera's normalized tool vocabulary.
+fn antigravity_tool_name(raw_tool: &str, args: Option<&Value>) -> String {
+    let field = |key: &str| args.and_then(|a| a.get(key)).and_then(Value::as_str);
+    match raw_tool {
+        "run_command" => "Bash".into(),
+        "read_file" | "view_file" | "view_file_outline" | "view_code_item" => "Read".into(),
+        "edit_file" | "replace_file_content" => "Edit".into(),
+        "multi_replace_file_content" => "MultiEdit".into(),
+        "write_file" | "write_to_file" => "Write".into(),
+        "grep_search" => "Grep".into(),
+        "find_by_name" | "list_dir" => "Glob".into(),
+        "search_web" => "WebSearch".into(),
+        "read_url_content" => "WebFetch".into(),
+        "invoke_subagent" => "Agent".into(),
+        "ask_question" => "AskUserQuestion".into(),
+        "call_mcp_tool" => match (field("ServerName"), field("ToolName")) {
+            (Some(server), Some(tool)) => format!("{server}/{tool}"),
+            (_, Some(tool)) => tool.to_owned(),
+            _ => "MCP".into(),
+        },
+        other => other.to_owned(),
+    }
+}
+
+/// The few fields of an Antigravity camelCase hook event the island shows.
+fn extract_antigravity(source: &str, event: &Value) -> Option<Message> {
+    let text = |key: &str| event.get(key).and_then(Value::as_str);
+    let raw_event = text("hookEventName")?;
+    let session = text("conversationId")?;
+    let cwd = text("cwd")
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            event
+                .get("workspacePaths")
+                .and_then(Value::as_array)
+                .and_then(|a| a.first())
+                .and_then(Value::as_str)
+        })
+        .unwrap_or("")
+        .to_owned();
+    let call = event.get("toolCall");
+    let raw_tool = call.and_then(|c| c.get("name")).and_then(Value::as_str);
+    let args = call.and_then(|c| c.get("args"));
+    let field = |keys: &[&str]| {
+        keys.iter()
+            .find_map(|key| args.and_then(|a| a.get(*key)).and_then(Value::as_str))
+    };
+    let tool = raw_tool.map(|name| antigravity_tool_name(name, args));
+    let event_name = match raw_event {
+        "SessionStart" => "SessionStart",
+        "PreInvocation" => {
+            if event.get("invocationNum").and_then(Value::as_u64) == Some(0) {
+                "UserPromptSubmit"
+            } else {
+                "PreInvocation"
+            }
+        }
+        "PreToolUse" => {
+            if raw_tool.is_some_and(antigravity_needs_approval) {
+                "PermissionRequest"
+            } else {
+                "PreToolUse"
+            }
+        }
+        "PostToolUse" => {
+            if text("error").is_some_and(|e| !e.trim().is_empty()) {
+                "PostToolUseFailure"
+            } else {
+                "PostToolUse"
+            }
+        }
+        "Stop" => {
+            if text("terminationReason") == Some("ERROR")
+                || text("error").is_some_and(|e| !e.trim().is_empty())
+            {
+                "StopFailure"
+            } else {
+                "Stop"
+            }
+        }
+        other => other,
+    };
+    let target = match tool.as_deref() {
+        Some("Edit" | "MultiEdit" | "Write" | "Read") => {
+            field(&["Path", "AbsolutePath", "TargetFile"]).map(file_name)
+        }
+        Some("Bash") => field(&["CommandLine", "toolSummary"]).map(|c| short(c, 80)),
+        Some("Grep") => field(&["Query"]).map(|q| short(q, 60)),
+        Some("Glob") => {
+            field(&["Pattern", "DirectoryPath", "SearchDirectory"]).map(|p| short(p, 60))
+        }
+        Some("WebFetch") => field(&["Url"]).map(|u| {
+            let host = u.split("://").nth(1).unwrap_or(u);
+            short(host.split('/').next().unwrap_or(host), 60)
+        }),
+        Some("WebSearch") => field(&["query", "Query"]).map(|q| short(q, 60)),
+        Some("Agent") => field(&["Role", "Prompt"]).map(|d| short(d, 60)),
+        Some("AskUserQuestion") => args
+            .and_then(|a| a.get("questions"))
+            .and_then(|q| q.get(0))
+            .and_then(|q| q.get("question"))
+            .and_then(Value::as_str)
+            .map(|q| short(q, 120)),
+        _ => None,
+    };
+    let mut message = Message {
+        source: source.to_owned(),
+        event: event_name.to_owned(),
+        session: session.to_owned(),
+        cwd,
+        tool,
+        target: target.filter(|t| !t.is_empty()),
+        ..Message::default()
+    };
+    if matches!(event_name, "PreToolUse" | "PermissionRequest") {
+        message.link = match message.tool.as_deref() {
+            Some("Edit" | "MultiEdit" | "Write" | "Read") => {
+                field(&["Path", "AbsolutePath", "TargetFile"]).map(|p| cut(p, 1000))
+            }
+            Some("WebFetch") => field(&["Url"]).map(|u| cut(u, 2000)),
+            Some("WebSearch") => field(&["query", "Query"]).map(|q| cut(q, 300)),
+            _ => None,
+        };
+    }
+    if event_name == "PermissionRequest" {
+        let count =
+            |diff: &[DiffLine], kind: &str| diff.iter().filter(|l| l.kind == kind).count() as u32;
+        match raw_tool {
+            Some("run_command") => {
+                if let Some(cmd) = field(&["CommandLine"]) {
+                    message.danger = dangerous(cmd);
+                    message.detail =
+                        Some(cut(&cmd.split_whitespace().collect::<Vec<_>>().join(" "), 400));
+                }
+            }
+            Some("read_url_content") => message.detail = field(&["Url"]).map(|u| cut(u, 200)),
+            Some("edit_file") => {
+                let mut all = Vec::new();
+                if let Some(edits) = args.and_then(|a| a.get("Edits")).and_then(Value::as_array) {
+                    for (i, e) in edits.iter().enumerate() {
+                        if i > 0 {
+                            all.push(line(" ", "…"));
+                        }
+                        let old = e.get("Target").and_then(Value::as_str).unwrap_or("");
+                        let new = e.get("Replacement").and_then(Value::as_str).unwrap_or("");
+                        all.extend(diff_lines(old, new));
+                    }
+                } else {
+                    all = diff_lines(
+                        field(&["Target"]).unwrap_or(""),
+                        field(&["Replacement"]).unwrap_or(""),
+                    );
+                }
+                message.added = Some(count(&all, "+"));
+                message.removed = Some(count(&all, "-"));
+                message.diff = bounded(all);
+            }
+            Some("replace_file_content") => {
+                let diff = diff_lines(
+                    field(&["TargetContent"]).unwrap_or(""),
+                    field(&["ReplacementContent"]).unwrap_or(""),
+                );
+                message.added = Some(count(&diff, "+"));
+                message.removed = Some(count(&diff, "-"));
+                message.diff = bounded(diff);
+            }
+            Some("multi_replace_file_content") => {
+                let chunks = args
+                    .and_then(|a| a.get("ReplacementChunks"))
+                    .and_then(Value::as_array);
+                let mut all = Vec::new();
+                for (i, chunk) in chunks.into_iter().flatten().enumerate() {
+                    if i > 0 {
+                        all.push(line(" ", "…"));
+                    }
+                    let old = chunk
+                        .get("TargetContent")
+                        .and_then(Value::as_str)
+                        .unwrap_or("");
+                    let new = chunk
+                        .get("ReplacementContent")
+                        .and_then(Value::as_str)
+                        .unwrap_or("");
+                    all.extend(diff_lines(old, new));
+                }
+                message.added = Some(count(&all, "+"));
+                message.removed = Some(count(&all, "-"));
+                message.diff = bounded(all);
+            }
+            Some("write_file" | "write_to_file") => {
+                let content = field(&["Content", "CodeContent"]).unwrap_or("");
+                message.added = Some(lines(content));
+                message.diff = bounded(content.lines().map(|l| line("+", l)).collect());
+            }
+            _ => {}
+        }
+    }
+    Some(message)
+}
+
+/// The few fields of a Claude Code, Codex, or Antigravity hook event the island shows.
 pub fn extract(source: &str, event: &Value) -> Option<Message> {
+    if source == "antigravity" || event.get("hookEventName").is_some() {
+        return extract_antigravity(source, event);
+    }
     let text = |key: &str| event.get(key).and_then(Value::as_str);
     let name = text("hook_event_name")?;
     let session = text("session_id")?;
@@ -849,6 +1156,9 @@ pub fn apply(sessions: &mut Vec<Session>, message: Message, now: u64) -> bool {
             session.target = message.target;
             session.tool_running = true;
         }
+        "PreInvocation" => {
+            start_turn(session);
+        }
         "PermissionRequest" => {
             // Asking a question goes through a permission too: it stays a question.
             session.state = if message.tool.as_deref() == Some("AskUserQuestion") {
@@ -856,6 +1166,28 @@ pub fn apply(sessions: &mut Vec<Session>, message: Message, now: u64) -> bool {
             } else {
                 State::Waiting
             };
+            if message.source == "antigravity"
+                && let Some(tool) = message.tool.as_deref()
+                && !matches!(tool, "AskUserQuestion" | "TodoWrite" | "ExitPlanMode")
+            {
+                let step = Action {
+                    tool: tool.to_owned(),
+                    target: message.target.clone(),
+                    link: message.link.clone(),
+                    failed: false,
+                    at: now,
+                };
+                let same = session.recent.first().is_some_and(|a| {
+                    a.tool == step.tool && a.target == step.target && a.link == step.link
+                });
+                if same {
+                    session.recent[0] = step;
+                } else {
+                    session.recent.insert(0, step);
+                    session.recent.truncate(MAX_ACTIONS);
+                }
+                session.tool_running = true;
+            }
             if message.tool.is_some() {
                 session.tool = message.tool;
                 session.target = message.target;
@@ -1094,6 +1426,27 @@ fn read_codex_usage(app: &AppHandle) -> Option<Vec<UsageWindow>> {
         })
 }
 
+/// Reads Antigravity's account quota via `agy usage --json` (no console window).
+fn read_antigravity_usage(app: &AppHandle) -> Option<Vec<UsageWindow>> {
+    let home = app.path().home_dir().ok();
+    let program = find_agy(home.as_deref())?;
+    let mut command = std::process::Command::new(program);
+    command.args(["usage", "--json"]);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    let output = command.output().ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let report: Value = serde_json::from_slice(&output.stdout).ok()?;
+    let windows = antigravity_usage(&report);
+    (!windows.is_empty()).then_some(windows)
+}
+
 fn sessions() -> std::sync::MutexGuard<'static, Vec<Session>> {
     SESSIONS.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -1173,6 +1526,7 @@ pub fn valid_picks(questions: &[Question], picked: &[Pick]) -> bool {
 /// agent gives up, or nobody answers for a long while.
 fn ask(app: &AppHandle, message: Message, alive: &dyn Fn() -> bool) -> Option<String> {
     let session_id = message.session.clone();
+    let source = message.source.clone();
     let request = Request {
         id: NEXT_REQUEST.fetch_add(1, Ordering::Relaxed),
         tool: message.tool.clone(),
@@ -1243,6 +1597,9 @@ fn ask(app: &AppHandle, message: Message, alive: &dyn Fn() -> bool) -> Option<St
         }
     }
     publish(app);
+    if source == "antigravity" && decision == Decision::Terminal {
+        return Some(json!({ "behavior": "terminal" }).to_string());
+    }
     reply_json(&answer)
 }
 
@@ -1485,6 +1842,19 @@ pub fn start(app: &AppHandle) {
             std::thread::sleep(READ_CODEX_EVERY);
         }
     });
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        loop {
+            if crate::settings::get().agents.usage
+                && let Some(windows) = read_antigravity_usage(&handle)
+                && set_usage("antigravity", windows)
+            {
+                publish_usage(&handle);
+                save_usage(&handle);
+            }
+            std::thread::sleep(READ_ANTIGRAVITY_EVERY);
+        }
+    });
     // Quiera moved (a new install folder), or listens to more than it did:
     // the hooks follow. Not from a development build, which would point
     // them at itself.
@@ -1514,6 +1884,19 @@ pub fn start(app: &AppHandle) {
                 match write_config(&path, |c| codex_hook(c, &exe)) {
                     Ok(()) => log::info!("agents: Codex's hooks updated"),
                     Err(e) => log::warn!("agents: could not update Codex's hooks: {e}"),
+                }
+            }
+        }
+        if let Some(path) = antigravity_hooks_path(&handle)
+            && let Ok(Some(config)) = read_config(&path)
+            && antigravity_hooked(&config, &exe) != Hooked::No
+        {
+            let mut current = config.clone();
+            antigravity_hook(&mut current, &exe);
+            if current != config {
+                match write_config(&path, |c| antigravity_hook(c, &exe)) {
+                    Ok(()) => log::info!("agents: Antigravity's hooks updated"),
+                    Err(e) => log::warn!("agents: could not update Antigravity's hooks: {e}"),
                 }
             }
         }
@@ -1906,12 +2289,114 @@ fn codex_status(app: &AppHandle) -> &'static str {
     }
 }
 
+/* ------------------------------------------------------------- Antigravity's hooks */
+
+const ANTIGRAVITY_KEY: &str = "quiera";
+
+fn antigravity_command(exe: &str) -> String {
+    format!("\"{exe}\" {EVENT_ARG} antigravity")
+}
+
+/// Whether Antigravity's `hooks.json` runs Quiera, and this copy of it.
+pub fn antigravity_hooked(config: &Value, exe: &str) -> Hooked {
+    let Some(entry) = config.get(ANTIGRAVITY_KEY).and_then(Value::as_object) else {
+        return Hooked::No;
+    };
+    let expected = antigravity_command(exe);
+    let mut commands = Vec::new();
+    for event in ["SessionStart", "PreInvocation", "Stop"] {
+        if let Some(list) = entry.get(event).and_then(Value::as_array) {
+            for handler in list {
+                if let Some(cmd) = handler.get("command").and_then(Value::as_str) {
+                    commands.push(cmd);
+                }
+            }
+        }
+    }
+    for event in ["PreToolUse", "PostToolUse"] {
+        if let Some(groups) = entry.get(event).and_then(Value::as_array) {
+            for group in groups {
+                if let Some(list) = group.get("hooks").and_then(Value::as_array) {
+                    for handler in list {
+                        if let Some(cmd) = handler.get("command").and_then(Value::as_str) {
+                            commands.push(cmd);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if commands.is_empty() {
+        Hooked::No
+    } else if commands.iter().all(|&cmd| cmd == expected) {
+        Hooked::Yes
+    } else {
+        Hooked::Elsewhere
+    }
+}
+
+/// Adds Quiera's top-level hook spec to Antigravity's `hooks.json`, leaving other hooks untouched.
+pub fn antigravity_hook(config: &mut Value, exe: &str) {
+    if !config.is_object() {
+        *config = json!({});
+    }
+    let command = antigravity_command(exe);
+    let handler = |timeout: u32| json!({ "type": "command", "command": command, "timeout": timeout });
+    config.as_object_mut().expect("an object").insert(
+        ANTIGRAVITY_KEY.into(),
+        json!({
+            "enabled": true,
+            "SessionStart": [handler(10)],
+            "PreInvocation": [handler(10)],
+            "PreToolUse": [{ "matcher": "*", "hooks": [handler(1800)] }],
+            "PostToolUse": [{ "matcher": "*", "hooks": [handler(10)] }],
+            "Stop": [handler(10)],
+        }),
+    );
+}
+
+/// Removes Quiera's hook spec from Antigravity's `hooks.json`, leaving other hooks untouched.
+pub fn antigravity_unhook(config: &mut Value) {
+    if let Some(object) = config.as_object_mut() {
+        object.shift_remove(ANTIGRAVITY_KEY);
+    }
+}
+
+/// `hooks.json` in Antigravity's global config folder (`~/.gemini/config/hooks.json`).
+fn antigravity_hooks_path(app: &AppHandle) -> Option<PathBuf> {
+    Some(
+        app.path()
+            .home_dir()
+            .ok()?
+            .join(".gemini")
+            .join("config")
+            .join("hooks.json"),
+    )
+}
+
+/// "on", "off", "missing" (no Antigravity), "unreadable" (its hooks file).
+fn antigravity_status(app: &AppHandle) -> &'static str {
+    let (Some(path), Some(exe)) = (antigravity_hooks_path(app), current_exe()) else {
+        return "missing";
+    };
+    let gemini_dir = path.parent().and_then(Path::parent);
+    if !gemini_dir.is_some_and(Path::is_dir) {
+        return "missing";
+    }
+    match read_config(&path) {
+        Ok(Some(config)) if antigravity_hooked(&config, &exe) != Hooked::No => "on",
+        Ok(_) => "off",
+        Err(_) => "unreadable",
+    }
+}
+
 /// Mirrors `AgentsStatus` in `src/ipc/agents.ts`.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {
     pub claude: &'static str,
     pub codex: &'static str,
+    pub antigravity: &'static str,
 }
 
 #[tauri::command]
@@ -1919,10 +2404,11 @@ pub fn agents_status(app: AppHandle) -> Status {
     Status {
         claude: claude_status(&app),
         codex: codex_status(&app),
+        antigravity: antigravity_status(&app),
     }
 }
 
-/// Hooks Quiera into an agent ("claude", the default, or "codex"), or out.
+/// Hooks Quiera into an agent ("claude", "codex", or "antigravity"), or out.
 #[tauri::command]
 pub fn agents_connect(app: AppHandle, on: bool, agent: Option<String>) -> Result<Status, String> {
     let exe = current_exe().ok_or("missing")?;
@@ -1931,6 +2417,22 @@ pub fn agents_connect(app: AppHandle, on: bool, agent: Option<String>) -> Result
         "codex" => {
             let path = codex_hooks_path(&app).ok_or("missing")?;
             write_config(&path, |c| if on { codex_hook(c, &exe) } else { unhook(c) })
+        }
+        "antigravity" => {
+            let path = antigravity_hooks_path(&app).ok_or("missing")?;
+            if on
+                && let Some(config_dir) = path.parent()
+                && config_dir.parent().is_some_and(Path::is_dir)
+            {
+                let _ = std::fs::create_dir_all(config_dir);
+            }
+            write_config(&path, |c| {
+                if on {
+                    antigravity_hook(c, &exe)
+                } else {
+                    antigravity_unhook(c)
+                }
+            })
         }
         _ => {
             let path = claude_settings_path(&app).ok_or("missing")?;
@@ -1994,6 +2496,16 @@ fn find_agent(agent: &str, home: Option<&Path>) -> Option<PathBuf> {
     names
         .iter()
         .find_map(|name| dirs.iter().map(|d| d.join(name)).find(|p| p.is_file()))
+}
+
+/// Finds `agy.exe` on PATH, in `%LOCALAPPDATA%\agy\bin`, or `~/.local/bin`.
+fn find_agy(home: Option<&Path>) -> Option<PathBuf> {
+    if let Some(found) = find_agent("agy", home) {
+        return Some(found);
+    }
+    let local = std::env::var_os("LOCALAPPDATA")?;
+    let candidate = PathBuf::from(local).join("agy").join("bin").join("agy.exe");
+    candidate.is_file().then_some(candidate)
 }
 
 /// Starts an agent ("claude" or "codex") on a task, in a new terminal, in
@@ -2551,5 +3063,129 @@ mod tests {
         hook(&mut config, "q.exe");
         unhook(&mut config);
         assert_eq!(config, json!({ "theme": "dark" }));
+    }
+
+    #[test]
+    fn antigravity_hooks_preserve_other_entries() {
+        let mut config = json!({ "herdr": { "PreInvocation": [] } });
+        antigravity_hook(&mut config, r"C:\Quiera\quiera.exe");
+        assert_eq!(
+            antigravity_hooked(&config, r"C:\Quiera\quiera.exe"),
+            Hooked::Yes
+        );
+        assert_eq!(
+            antigravity_hooked(&config, r"D:\Other\quiera.exe"),
+            Hooked::Elsewhere
+        );
+        assert!(config.get("herdr").is_some());
+        antigravity_unhook(&mut config);
+        assert_eq!(
+            antigravity_hooked(&config, r"C:\Quiera\quiera.exe"),
+            Hooked::No
+        );
+        assert_eq!(config, json!({ "herdr": { "PreInvocation": [] } }));
+    }
+
+    #[test]
+    fn extracts_antigravity_events_and_approvals() {
+        let cmd = json!({
+            "hookEventName": "PreToolUse",
+            "conversationId": "conv-1",
+            "cwd": r"D:\Coding\quiera-island",
+            "toolCall": { "name": "run_command", "args": { "CommandLine": "git push --force origin main" } }
+        });
+        let m = extract("antigravity", &cmd).unwrap();
+        assert_eq!(m.event, "PermissionRequest");
+        assert_eq!(m.tool.as_deref(), Some("Bash"));
+        assert_eq!(m.detail.as_deref(), Some("git push --force origin main"));
+        assert!(m.danger);
+
+        let read = json!({
+            "hookEventName": "PreToolUse",
+            "conversationId": "conv-1",
+            "workspacePaths": [r"D:\Coding\quiera-island"],
+            "toolCall": { "name": "read_file", "args": { "Path": r"D:\Coding\quiera-island\src\main.ts" } }
+        });
+        let m = extract("antigravity", &read).unwrap();
+        assert_eq!(m.event, "PreToolUse");
+        assert_eq!(m.tool.as_deref(), Some("Read"));
+        assert_eq!(m.target.as_deref(), Some("main.ts"));
+        assert_eq!(m.link.as_deref(), Some(r"D:\Coding\quiera-island\src\main.ts"));
+
+        let edit = json!({
+            "hookEventName": "PreToolUse",
+            "conversationId": "conv-1",
+            "cwd": r"D:\Coding\quiera-island",
+            "toolCall": {
+                "name": "edit_file",
+                "args": { "Path": "src/a.ts", "Target": "old()", "Replacement": "new()\nmore()" }
+            }
+        });
+        let m = extract("antigravity", &edit).unwrap();
+        assert_eq!(m.event, "PermissionRequest");
+        assert_eq!(m.tool.as_deref(), Some("Edit"));
+        assert_eq!((m.added, m.removed), (Some(2), Some(1)));
+
+        let failed = json!({
+            "hookEventName": "PostToolUse",
+            "conversationId": "conv-1",
+            "toolCall": { "name": "run_command", "args": {} },
+            "error": "exit status 1"
+        });
+        assert_eq!(
+            extract("antigravity", &failed).unwrap().event,
+            "PostToolUseFailure"
+        );
+
+        assert_eq!(
+            antigravity_output(Some(r#"{"behavior":"allow"}"#)).as_deref(),
+            Some(r#"{"decision":"allow"}"#)
+        );
+        assert_eq!(
+            antigravity_output(Some(r#"{"behavior":"terminal"}"#)).as_deref(),
+            Some(r#"{"decision":"ask"}"#)
+        );
+        assert!(
+            antigravity_output(Some(r#"{"behavior":"deny"}"#))
+                .unwrap()
+                .contains(r#""decision":"deny""#)
+        );
+        assert_eq!(antigravity_output(None).as_deref(), Some("{}"));
+    }
+
+    #[test]
+    fn reads_antigravity_quota_usage() {
+        let report = json!({
+            "status": "SUCCESS",
+            "command": {
+                "name": "usage",
+                "data": {
+                    "groups": [
+                        {
+                            "name": "Gemini Models",
+                            "buckets": [
+                                { "id": "gemini-weekly", "window": "weekly", "remaining_fraction": 0.95, "reset_time": "2026-12-15T07:25:01Z" },
+                                { "id": "gemini-5h", "window": "5h", "remaining_fraction": 0.80, "reset_time": "2026-12-08T12:25:01Z" }
+                            ]
+                        },
+                        {
+                            "name": "Claude and GPT models",
+                            "buckets": [
+                                { "id": "3p-weekly", "window": "weekly", "remaining_fraction": 1.0, "reset_time": "1970-01-01T00:00:00Z" },
+                                { "id": "3p-5h", "window": "5h", "remaining_fraction": 0.50, "reset_time": "2026-12-08T11:00:00Z" }
+                            ]
+                        }
+                    ]
+                }
+            }
+        });
+        let windows = antigravity_usage(&report);
+        assert_eq!(windows.len(), 2);
+        assert_eq!(windows[0].minutes, 300);
+        assert!((windows[0].used - 50.0).abs() < 1e-6);
+        assert!(windows[0].resets_at.is_some());
+        assert_eq!(windows[1].minutes, 10080);
+        assert!((windows[1].used - 5.0).abs() < 1e-6);
+        assert!(windows[1].resets_at.is_some());
     }
 }

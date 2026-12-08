@@ -147,7 +147,7 @@ export const en: Messages = {
     denied: "Windows blocks the camera: Settings › Privacy & security › Camera › “Let desktop apps access your camera”.",
   },
   agents: {
-    name: (agent: string) => (agent === "claude" ? "Claude" : agent === "codex" ? "Codex" : agent),
+    name: (agent: string) => (agent === "claude" ? "Claude" : agent === "codex" ? "Codex" : agent === "antigravity" ? "Antigravity" : agent),
     needsYou: "Needs your OK",
     asks: "Has a question",
     done: "Done",
@@ -361,6 +361,9 @@ export const en: Messages = {
       codex: "Codex",
       codexHint: "The island follows Codex like Claude Code. Once on, open Codex and trust the new hooks (/hooks, then “Trust all”).",
       codexMissing: "Codex isn't installed on this PC: its .codex folder can't be found.",
+      antigravity: "Antigravity",
+      antigravityHint: "The island follows Antigravity sessions, asks for tool approvals, and reads your 5h/weekly quota via agy. Quiera adds its hook to ~/.gemini/config/hooks.json without touching your other hooks.",
+      antigravityMissing: "Antigravity isn't installed on this PC: its .gemini folder can't be found.",
       phone: "Answer from your phone",
       phoneHint: "Scan the code with your phone, on the same Wi-Fi as the PC: a page lists your agents' requests, to allow or deny. Risky commands, questions and plans are answered on the PC. The link works for 8 hours.",
       phoneShow: "Show the QR code",
@@ -368,7 +371,7 @@ export const en: Messages = {
       phoneOpen: "Keep the page open on your phone: it vibrates when a request arrives.",
       launchHow: "In the launcher (Alt+Space), type “claude” or “codex” then your request: a terminal opens with the agent at work.",
       usage: "Show the AIs' usage limits",
-      usageHint: "A ring shows how much of each limit is used: 5h and weekly for Claude (Pro or Max plan), your plan's for Codex.",
+      usageHint: "A ring shows how much of each limit is used: 5h and weekly for Claude, Codex, and Antigravity.",
     },
     tabs: {
       home: "Home",

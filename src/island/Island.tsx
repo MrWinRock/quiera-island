@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useReducer, useRef, useState, type ReactNode, lazy, Suspense } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { createIslandController } from "../machine/controller";
-import { AGENTS_ACTIVITY, AGENTS_PEEK, CALENDAR_ACTIVITY, CALENDAR_PEEK, initialState, reduce, surfaceOf, TIMER_ACTIVITY, type Surface, type Tab } from "../machine/island-machine";
-import { primaryActivity } from "../machine/arbiter";
+import { AGENTS_ACTIVITY, AGENTS_PEEK, CALENDAR_ACTIVITY, CALENDAR_PEEK, initialState, reduce, shownActivity, surfaceOf, TIMER_ACTIVITY, type Surface, type Tab } from "../machine/island-machine";
 import { benchRequested, runBench } from "../dev/bench";
 // Development only: loaded on demand, so neither it nor its CSS ships.
 const DebugPanel = import.meta.env.DEV ? lazy(() => import("../dev/DebugPanel").then((m) => ({ default: m.DebugPanel }))) : null;
@@ -346,7 +345,8 @@ export function Island() {
     const timer = setTimeout(() => dispatch({ type: "activity.set", activity: { id: WELCOME, priority: 100 } }), WELCOME_DELAY_MS);
     return () => clearTimeout(timer);
   }, [welcome]);
-  const welcoming = welcome && primaryActivity(state.activities)?.id === WELCOME;
+  const currentActivity = shownActivity(state.activities, state.pinnedTab);
+  const welcoming = welcome && currentActivity?.id === WELCOME;
 
   // The timer: a live activity while it exists.
   const timer = useTimer();
@@ -359,7 +359,7 @@ export function Island() {
     }
     dispatch({ type: "activity.set", activity: { id: TIMER_ACTIVITY, priority: timerRinging ? TIMER_RINGING_PRIORITY : TIMER_PRIORITY } });
   }, [hasTimer, timerRinging]);
-  const timing = hasTimer && primaryActivity(state.activities)?.id === TIMER_ACTIVITY;
+  const timing = hasTimer && currentActivity?.id === TIMER_ACTIVITY;
 
   // The calendar: a meeting coming is a live activity, announced once by a peek.
   useEffect(() => startCalendar(), []);
@@ -378,7 +378,7 @@ export function Island() {
       controller.showPeek(CALENDAR_PEEK, CALENDAR_PEEK_MS);
     }
   }, [meetingId, controller]);
-  const meetingShown = Boolean(meeting) && primaryActivity(state.activities)?.id === CALENDAR_ACTIVITY;
+  const meetingShown = Boolean(meeting) && currentActivity?.id === CALENDAR_ACTIVITY;
   // As many as fit under the tab bar: a taller island would be cut flat.
   const coming = fitAgenda(agenda(calendarEvents, Date.now()), Date.now(), MAX_ISLAND_HEIGHT - TAB_BAR_HEIGHT);
 
@@ -397,7 +397,7 @@ export function Island() {
     }
     dispatch({ type: "activity.set", activity: { id: AGENTS_ACTIVITY, priority: agentWaiting ? AGENTS_WAITING_PRIORITY : AGENTS_WORKING_PRIORITY } });
   }, [agentActive, agentWaiting]);
-  const agentsShown = agentActive && primaryActivity(state.activities)?.id === AGENTS_ACTIVITY;
+  const agentsShown = agentActive && currentActivity?.id === AGENTS_ACTIVITY;
   // The agents tab follows the session under the pointer, showing its steps.
   // A short wait first: crossing rows with the pointer does not make the panel jump.
   const [agentFocus, setAgentFocus] = useState<string | null>(null);

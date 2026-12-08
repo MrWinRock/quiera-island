@@ -21,7 +21,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{BOOL, HSTRING};
 
 /// Ancestors looked at, at most: hook → agent → shell → terminal…
-const MAX_DEPTH: usize = 8;
+const MAX_DEPTH: usize = 12;
 /// Processes whose windows are never an agent's: the desktop, the taskbar.
 const NOT_A_HOST: [&str; 3] = ["explorer.exe", "sihost.exe", "svchost.exe"];
 

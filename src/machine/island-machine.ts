@@ -35,6 +35,9 @@ export const CALENDAR_PEEK = "calendar";
 export const AGENTS_ACTIVITY = "agents";
 export const AGENTS_PEEK = "agents";
 
+/** Urgent activities (approval requests, ringing timer, welcome) always surface on the closed notch. */
+const URGENT_ACTIVITY_PRIORITY = 40;
+
 /** The tab that goes with a live activity, if one does. */
 function tabOfActivity(id: string | undefined): Tab | null {
   if (id === TIMER_ACTIVITY) return "timer";
@@ -43,11 +46,34 @@ function tabOfActivity(id: string | undefined): Tab | null {
   return null;
 }
 
+/** The live activity that goes with a tab, if one does. */
+function activityOfTab(tab: Tab): string | null {
+  if (tab === "home") return "media";
+  if (tab === "timer") return TIMER_ACTIVITY;
+  if (tab === "calendar") return CALENDAR_ACTIVITY;
+  if (tab === "agents") return AGENTS_ACTIVITY;
+  return null;
+}
+
+/**
+ * Which live activity the closed notch shows. Urgent activities (a permission
+ * waiting, a ringing timer, welcome) always take precedence; otherwise the
+ * user's latest selected tab keeps its live activity on the closed notch.
+ */
+export function shownActivity(activities: readonly Activity[], pinnedTab: Tab | null): Activity | null {
+  const top = primaryActivity(activities);
+  if (!top || top.priority >= URGENT_ACTIVITY_PRIORITY || !pinnedTab) return top;
+  const preferred = activityOfTab(pinnedTab);
+  return (preferred && activities.find((a) => a.id === preferred)) || top;
+}
+
 export interface IslandState {
   visible: boolean;
   hovered: boolean;
   open: boolean;
   tab: Tab;
+  /** Latest tab explicitly chosen by the user; kept across close/reopen. */
+  pinnedTab: Tab | null;
   /** Files are being dragged over the island. */
   dragging: boolean;
   peek: PeekState | null;
@@ -78,6 +104,7 @@ export const initialState: IslandState = {
   hovered: false,
   open: false,
   tab: "home",
+  pinnedTab: null,
   dragging: false,
   peek: null,
   activities: [],
@@ -104,9 +131,11 @@ export function reduce(state: IslandState, event: IslandEvent): IslandState {
       return state.launcher ? { ...state, launcher: false } : state;
 
     case "press": {
-      // Opening starts at home, or on what the closed island was showing:
-      // a notification, the timer, a meeting coming, an agent.
+      // Opening respects actionable peeks and urgent activities first, then
+      // keeps the user's latest selected tab, else the active surface's tab.
       if (!state.visible || state.open || state.launcher) return state;
+      const top = shownActivity(state.activities, state.pinnedTab);
+      const urgentTab = !state.peek && top && top.priority >= URGENT_ACTIVITY_PRIORITY ? tabOfActivity(top.id) : null;
       const tab: Tab =
         state.peek?.id === NOTIFICATION_PEEK
           ? "notifications"
@@ -114,7 +143,7 @@ export function reduce(state: IslandState, event: IslandEvent): IslandState {
             ? "calendar"
             : state.peek?.id === AGENTS_PEEK
               ? "agents"
-              : ((!state.peek && tabOfActivity(primaryActivity(state.activities)?.id)) || "home");
+              : urgentTab ?? state.pinnedTab ?? ((!state.peek && tabOfActivity(top?.id)) || "home");
       return { ...state, open: true, tab, peek: null };
     }
 
@@ -122,7 +151,9 @@ export function reduce(state: IslandState, event: IslandEvent): IslandState {
       return state.open ? { ...state, open: false, dragging: false } : state;
 
     case "tab.select":
-      return state.open && state.tab !== event.tab ? { ...state, tab: event.tab } : state;
+      return state.open && (state.tab !== event.tab || state.pinnedTab !== event.tab)
+        ? { ...state, tab: event.tab, pinnedTab: event.tab }
+        : state;
 
     case "drag.enter":
       // Files on the way: open on the shelf, ready to catch them.

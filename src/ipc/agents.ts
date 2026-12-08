@@ -101,12 +101,13 @@ export type HookStatus = "on" | "off" | "missing" | "unreadable";
 export interface AgentsStatus {
   claude: HookStatus;
   codex: HookStatus;
+  antigravity: HookStatus;
 }
 
 export const getAgentSessions = () => invoke<AgentSession[]>("agents_sessions");
 export const getAgentsStatus = () => invoke<AgentsStatus>("agents_status");
 export const connectClaude = (on: boolean) => invoke<AgentsStatus>("agents_connect", { on, agent: "claude" });
-export const connectAgent = (agent: "claude" | "codex", on: boolean) => invoke<AgentsStatus>("agents_connect", { on, agent });
+export const connectAgent = (agent: "claude" | "codex" | "antigravity", on: boolean) => invoke<AgentsStatus>("agents_connect", { on, agent });
 /** Starts an agent on a task, in a new terminal. */
 export const launchAgent = (agent: "claude" | "codex", task: string) => invoke<void>("agents_launch", { agent, task });
 /** A sound for an agent's news (the backend checks the setting and Do Not Disturb). */
