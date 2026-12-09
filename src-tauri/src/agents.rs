@@ -1789,6 +1789,9 @@ fn antigravity_usage_command(program: &Path) -> std::process::Command {
     let mut command = std::process::Command::new(program);
     command
         .args(["usage", "--json"])
+        // Prevent agy's detached Windows auto-updater from spawning and flashing a console window
+        // every ~30-60 minutes when Quiera polls quota in the background.
+        .env("AGY_CLI_DISABLE_AUTO_UPDATE", "true")
         .stdin(std::process::Stdio::null());
     crate::platform::configure_background_command(&mut command);
     command
@@ -3689,6 +3692,11 @@ mod tests {
         assert_eq!(cmd.get_program(), Path::new(r"C:\agy\agy.exe"));
         let args: Vec<_> = cmd.get_args().collect();
         assert_eq!(args, ["usage", "--json"]);
+        let envs: Vec<_> = cmd.get_envs().collect();
+        assert!(envs.contains(&(
+            std::ffi::OsStr::new("AGY_CLI_DISABLE_AUTO_UPDATE"),
+            Some(std::ffi::OsStr::new("true")),
+        )));
     }
 
     #[test]
