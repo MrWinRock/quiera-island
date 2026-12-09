@@ -28,7 +28,7 @@ import { NoteIcon, PauseIcon, PlayIcon, RepeatIcon, ShuffleIcon, SkipIcon } from
 import { activeLine, fitFontSize, useLyrics, wordsSung, type LyricLine } from "./lyrics";
 import { Marquee } from "./Marquee";
 import { formatRemaining, formatTime, positionAt, trackKey } from "./progress";
-import { setOptimisticPlaying, setOptimisticRepeat, setOptimisticShuffle, useMedia } from "./store";
+import { markMediaSkip, setOptimisticPlaying, setOptimisticRepeat, setOptimisticShuffle, useMedia } from "./store";
 import { useT } from "../../i18n";
 import "./media.css";
 
@@ -518,8 +518,14 @@ function Player({ state, accent }: { state: MediaState; accent: string }) {
   const clock = usePlaybackClock(state);
   const lines = useLyrics(state);
   const swipe = useSourceSwipe(state);
+  // Keep the player column pinned left while the next track's lyrics are still loading
+  // so Previous/Next controls don't jump horizontally under the pointer.
+  const hadLyricsRef = useRef(false);
+  if (lines && lines.length > 0) hadLyricsRef.current = true;
+  else if (lines === null) hadLyricsRef.current = false;
+  const reserveLyrics = Boolean(lines) || (lines === undefined && hadLyricsRef.current);
   return (
-    <div className="media-expanded" style={accentStyle(accent)} onWheel={swipe}>
+    <div className={`media-expanded ${reserveLyrics ? "media-expanded--wide" : ""}`} style={accentStyle(accent)} onWheel={swipe}>
       <div className="media-player">
         <div className="media-head">
           <Art url={state.artwork} size={60} radius={14} />
@@ -531,9 +537,23 @@ function Player({ state, accent }: { state: MediaState; accent: string }) {
         {state.durationMs !== null ? <Progress state={state} clock={clock} /> : <div className="media-progress" />}
         <div className="media-controls">
           <ShuffleButton state={state} />
-          <SkipButton back disabled={!state.canPrevious} onPress={() => media.previous().catch(ignore)} />
+          <SkipButton
+            back
+            disabled={!state.canPrevious}
+            onPress={() => {
+              markMediaSkip();
+              media.previous().catch(ignore);
+            }}
+          />
           <PlayButton state={state} />
-          <SkipButton back={false} disabled={!state.canNext} onPress={() => media.next().catch(ignore)} />
+          <SkipButton
+            back={false}
+            disabled={!state.canNext}
+            onPress={() => {
+              markMediaSkip();
+              media.next().catch(ignore);
+            }}
+          />
           <RepeatButton state={state} />
         </div>
         <Sources state={state} />

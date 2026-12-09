@@ -45,7 +45,7 @@ impl GpuSampler {
             self.query = None;
             return None;
         }
-        let breakdown = query.collect_breakdown()?;
+        let breakdown = query.collect_breakdown(details)?;
         let luid = breakdown.luid;
         let name = self
             .names
@@ -62,12 +62,8 @@ impl GpuSampler {
             adapter: name,
             vram_used,
             vram_total,
-            engines: if details { breakdown.engines } else { Vec::new() },
-            processes: if details {
-                breakdown.processes
-            } else {
-                Vec::new()
-            },
+            engines: breakdown.engines,
+            processes: breakdown.processes,
         })
     }
 }
@@ -120,7 +116,7 @@ impl Query {
         }
     }
 
-    fn collect_breakdown(&self) -> Option<EngineBreakdown> {
+    fn collect_breakdown(&self, details: bool) -> Option<EngineBreakdown> {
         unsafe {
             let mut bytes = 0;
             let mut count = 0;
@@ -153,24 +149,40 @@ impl Query {
             if status != 0 {
                 return None;
             }
-            let readings: Vec<(String, f64)> = buffer
-                .get(..count as usize)?
-                .iter()
-                .filter_map(|item| {
-                    if !matches!(
-                        item.FmtValue.CStatus,
-                        PDH_CSTATUS_VALID_DATA | PDH_CSTATUS_NEW_DATA
-                    ) || item.szName.is_null()
-                    {
-                        return None;
+            let items = buffer.get(..count as usize)?;
+            let mut engines: BTreeMap<(u64, u32, u32), f64> = BTreeMap::new();
+            let mut by_luid_kind: HashMap<(u64, String), f64> = HashMap::new();
+            let mut by_luid_pid: HashMap<(u64, u32), f64> = HashMap::new();
+            for item in items {
+                if !matches!(
+                    item.FmtValue.CStatus,
+                    PDH_CSTATUS_VALID_DATA | PDH_CSTATUS_NEW_DATA
+                ) || item.szName.is_null()
+                {
+                    continue;
+                }
+                let value = item.FmtValue.Anonymous.doubleValue;
+                if !value.is_finite() || value < 0.0 {
+                    continue;
+                }
+                let Ok(name) = item.szName.to_string() else {
+                    continue;
+                };
+                let Some(p) = parse_instance(&name) else {
+                    continue;
+                };
+                *engines.entry((p.luid, p.physical, p.engine)).or_insert(0.0) += value;
+                if details {
+                    *by_luid_kind
+                        .entry((p.luid, engine_label(p.kind)))
+                        .or_insert(0.0) += value;
+                    if p.pid > 0 && value > 0.0 {
+                        let entry = by_luid_pid.entry((p.luid, p.pid)).or_insert(0.0);
+                        *entry = (*entry + value).min(100.0);
                     }
-                    Some((
-                        item.szName.to_string().ok()?,
-                        item.FmtValue.Anonymous.doubleValue,
-                    ))
-                })
-                .collect();
-            aggregate_gpu(readings.iter().map(|(s, v)| (s.as_str(), *v)))
+                }
+            }
+            finalize_gpu(engines, by_luid_kind, by_luid_pid, details)
         }
     }
 }
@@ -214,34 +226,24 @@ fn engine_label(kind: &str) -> String {
     }
 }
 
-fn aggregate_gpu<'a>(
-    readings: impl IntoIterator<Item = (&'a str, f64)>,
+fn finalize_gpu(
+    engines: BTreeMap<(u64, u32, u32), f64>,
+    by_luid_kind: HashMap<(u64, String), f64>,
+    by_luid_pid: HashMap<(u64, u32), f64>,
+    details: bool,
 ) -> Option<EngineBreakdown> {
-    let mut engines: BTreeMap<(u64, u32, u32), f64> = BTreeMap::new();
-    let mut by_luid_kind: HashMap<(u64, String), f64> = HashMap::new();
-    let mut by_luid_pid: HashMap<(u64, u32), f64> = HashMap::new();
-
-    for (name, value) in readings {
-        if !value.is_finite() || value < 0.0 {
-            continue;
-        }
-        let Some(p) = parse_instance(name) else {
-            continue;
-        };
-        *engines.entry((p.luid, p.physical, p.engine)).or_insert(0.0) += value;
-        *by_luid_kind
-            .entry((p.luid, engine_label(p.kind)))
-            .or_insert(0.0) += value;
-        if p.pid > 0 && value > 0.0 {
-            let entry = by_luid_pid.entry((p.luid, p.pid)).or_insert(0.0);
-            *entry = (*entry + value).min(100.0);
-        }
-    }
-
     let ((luid, _, _), max_val) = engines
         .into_iter()
         .max_by(|a, b| a.1.total_cmp(&b.1))?;
     let utilization = max_val.min(100.0);
+    if !details {
+        return Some(EngineBreakdown {
+            luid,
+            utilization,
+            engines: Vec::new(),
+            processes: Vec::new(),
+        });
+    }
 
     let mut kind_list: Vec<NamedValue> = by_luid_kind
         .into_iter()
@@ -267,6 +269,34 @@ fn aggregate_gpu<'a>(
         engines: kind_list,
         processes,
     })
+}
+
+#[cfg(test)]
+fn aggregate_gpu<'a>(
+    readings: impl IntoIterator<Item = (&'a str, f64)>,
+) -> Option<EngineBreakdown> {
+    let mut engines: BTreeMap<(u64, u32, u32), f64> = BTreeMap::new();
+    let mut by_luid_kind: HashMap<(u64, String), f64> = HashMap::new();
+    let mut by_luid_pid: HashMap<(u64, u32), f64> = HashMap::new();
+
+    for (name, value) in readings {
+        if !value.is_finite() || value < 0.0 {
+            continue;
+        }
+        let Some(p) = parse_instance(name) else {
+            continue;
+        };
+        *engines.entry((p.luid, p.physical, p.engine)).or_insert(0.0) += value;
+        *by_luid_kind
+            .entry((p.luid, engine_label(p.kind)))
+            .or_insert(0.0) += value;
+        if p.pid > 0 && value > 0.0 {
+            let entry = by_luid_pid.entry((p.luid, p.pid)).or_insert(0.0);
+            *entry = (*entry + value).min(100.0);
+        }
+    }
+
+    finalize_gpu(engines, by_luid_kind, by_luid_pid, true)
 }
 
 #[cfg(test)]

@@ -7,6 +7,7 @@ use crate::settings::PerformanceMetric as Metric;
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::os::windows::ffi::OsStringExt;
+use std::path::PathBuf;
 use std::sync::{LazyLock, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{CloseHandle, ERROR_INSUFFICIENT_BUFFER, FILETIME, HANDLE};
@@ -38,10 +39,11 @@ use windows::Win32::System::{
     },
     Threading::{
         GetActiveProcessorGroupCount, GetCurrentThread, GetProcessTimes, GetSystemTimes,
-        OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, SetThreadGroupAffinity,
+        OpenProcess, PROCESS_NAME_FORMAT, PROCESS_QUERY_LIMITED_INFORMATION,
+        QueryFullProcessImageNameW, SetThreadGroupAffinity,
     },
 };
-use windows::core::{PCWSTR, w};
+use windows::core::{PCWSTR, PWSTR, w};
 
 const TOP_PROCESS_COUNT: usize = 7;
 
@@ -109,7 +111,7 @@ struct PdhSample {
 }
 
 impl SystemPdh {
-    fn sample(&mut self) -> PdhSample {
+    fn sample(&mut self, full: bool) -> PdhSample {
         if self.query.is_none() {
             if self.retry_after.is_some_and(|t| Instant::now() < t) {
                 return PdhSample::default();
@@ -124,6 +126,14 @@ impl SystemPdh {
         if unsafe { PdhCollectQueryData(query.handle) } != 0 {
             self.query = None;
             return PdhSample::default();
+        }
+        if !full {
+            // Background mode only needs scalar disk throughput (zero array allocations).
+            return PdhSample {
+                disk_read: query.disk_read.and_then(read_scalar).map(|v| v.max(0.0)),
+                disk_write: query.disk_write.and_then(read_scalar).map(|v| v.max(0.0)),
+                ..PdhSample::default()
+            };
         }
         PdhSample {
             cores: query.cores.map(read_core_array).unwrap_or_default(),
@@ -260,16 +270,23 @@ struct Sampler {
     gpu: gpu::GpuSampler,
     pdh: SystemPdh,
     drives_cache: Option<(Instant, Vec<DriveReading>)>,
+    icon_cache: HashMap<String, Option<String>>,
 }
 
-pub(crate) fn sample_performance(session: String, metric: Metric, panel: bool) -> Snapshot {
+pub(crate) fn sample_performance(
+    session: String,
+    metric: Metric,
+    panel: bool,
+    background: bool,
+) -> Snapshot {
     static SAMPLER: LazyLock<Mutex<Sampler>> = LazyLock::new(|| Mutex::new(Sampler::default()));
     let mut sampler = SAMPLER.lock().unwrap_or_else(|error| error.into_inner());
+    let sampler = &mut *sampler;
     let now = Instant::now();
     if sampler.session != session
         || sampler
             .last
-            .is_some_and(|last| now.saturating_duration_since(last) > Duration::from_secs(5))
+            .is_some_and(|last| now.saturating_duration_since(last) > Duration::from_secs(8))
     {
         *sampler = Sampler {
             session,
@@ -277,10 +294,11 @@ pub(crate) fn sample_performance(session: String, metric: Metric, panel: bool) -
         };
     }
     sampler.last = Some(now);
+    let collect_all = panel || background;
     let mut snapshot = Snapshot::default();
     let mut capacity = None;
 
-    if panel || metric == Metric::Cpu {
+    if collect_all || metric == Metric::Cpu {
         let times = system_times();
         if let (Some(current), Some(previous)) = (times, sampler.cpu)
             && let Some(b) = cpu_breakdown(previous, current)
@@ -296,7 +314,7 @@ pub(crate) fn sample_performance(session: String, metric: Metric, panel: bool) -
         sampler.cpu = times;
     }
 
-    if (panel || metric == Metric::Memory)
+    if (collect_all || metric == Metric::Memory)
         && let Some((used, total, avail)) = memory()
     {
         snapshot.memory_used = Some(used);
@@ -306,7 +324,7 @@ pub(crate) fn sample_performance(session: String, metric: Metric, panel: bool) -
         }
     }
 
-    if panel || metric == Metric::Network {
+    if collect_all || metric == Metric::Network {
         let current = network_info();
         if let (Some(current), Some((previous_time, previous))) = (&current, &sampler.network) {
             (snapshot.received, snapshot.sent) = rates(
@@ -326,11 +344,11 @@ pub(crate) fn sample_performance(session: String, metric: Metric, panel: bool) -
     }
 
     let mut gpu_pids = Vec::new();
-    if (panel || metric == Metric::Gpu)
+    if (collect_all || metric == Metric::Gpu)
         && let Some(sample) = sampler.gpu.sample(panel)
     {
         snapshot.gpu = Some(sample.utilization);
-        snapshot.adapter = Some(sample.adapter);
+        snapshot.adapter = panel.then_some(sample.adapter);
         if panel {
             snapshot.gpu_vram_used = sample.vram_used;
             snapshot.gpu_vram_total = sample.vram_total;
@@ -340,7 +358,7 @@ pub(crate) fn sample_performance(session: String, metric: Metric, panel: bool) -
     }
 
     if panel {
-        let pdh = sampler.pdh.sample();
+        let pdh = sampler.pdh.sample(true);
         snapshot.cpu_cores = pdh.cores;
         snapshot.cpu_core_types = cached_core_types().to_vec();
         snapshot.cpu_name = cached_cpu_name().cloned();
@@ -376,15 +394,36 @@ pub(crate) fn sample_performance(session: String, metric: Metric, panel: bool) -
         if let Some((_, drives)) = &sampler.drives_cache {
             snapshot.drives = drives.clone();
         }
+    } else if background {
+        let pdh = sampler.pdh.sample(false);
+        snapshot.disk_read = pdh.disk_read;
+        snapshot.disk_write = pdh.disk_write;
+        snapshot.battery = battery_reading();
     }
 
     if panel && matches!(metric, Metric::Cpu | Metric::Memory) {
-        snapshot.processes = process_readings(metric, capacity, &mut sampler.processes);
+        snapshot.processes = process_readings(
+            metric,
+            capacity,
+            &mut sampler.processes,
+            &mut sampler.icon_cache,
+        );
     } else if panel && metric == Metric::Gpu {
         sampler.processes.clear();
-        snapshot.processes = gpu_process_readings(&gpu_pids);
+        sampler.processes.shrink_to_fit();
+        snapshot.processes = gpu_process_readings(&gpu_pids, &mut sampler.icon_cache);
     } else {
-        sampler.processes.clear();
+        if !sampler.processes.is_empty() {
+            sampler.processes.clear();
+            sampler.processes.shrink_to_fit();
+        }
+        if sampler.drives_cache.is_some() {
+            sampler.drives_cache = None;
+        }
+        if !sampler.icon_cache.is_empty() {
+            sampler.icon_cache.clear();
+            sampler.icon_cache.shrink_to_fit();
+        }
     }
     snapshot
 }
@@ -760,12 +799,60 @@ fn rates(previous: &Counters, current: &Counters, elapsed: Duration) -> Option<(
     ))
 }
 
+fn process_exe_path(pid: u32) -> Option<PathBuf> {
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let mut buf = [0u16; 1024];
+        let mut len = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(
+            handle,
+            PROCESS_NAME_FORMAT(0),
+            PWSTR(buf.as_mut_ptr()),
+            &mut len,
+        )
+        .is_ok();
+        let _ = CloseHandle(handle);
+        if !ok || len == 0 {
+            return None;
+        }
+        let path = PathBuf::from(std::ffi::OsString::from_wide(&buf[..len as usize]));
+        path.is_file().then_some(path)
+    }
+}
+
+fn attach_process_icons(
+    readings: &mut [ProcessReading],
+    pids_by_name: &HashMap<String, Vec<u32>>,
+    icon_cache: &mut HashMap<String, Option<String>>,
+) {
+    if icon_cache.len() > 128 {
+        icon_cache.clear();
+    }
+    for item in readings.iter_mut() {
+        let key = item.name.to_lowercase();
+        if let Some(cached) = icon_cache.get(&key) {
+            item.icon = cached.clone();
+            continue;
+        }
+        let candidates = pids_by_name.get(&key).map(Vec::as_slice).unwrap_or(&[]);
+        let icon = std::iter::once(item.pid)
+            .chain(candidates.iter().copied())
+            .take(4)
+            .find_map(|pid| process_exe_path(pid))
+            .map(|path| crate::controls::register_app_icon(&path));
+        icon_cache.insert(key, icon.clone());
+        item.icon = icon;
+    }
+}
+
 fn process_readings(
     metric: Metric,
     capacity: Option<u64>,
     previous: &mut ProcessTimes,
+    icon_cache: &mut HashMap<String, Option<String>>,
 ) -> Vec<ProcessReading> {
     let mut readings = Vec::new();
+    let mut pids_by_name: HashMap<String, Vec<u32>> = HashMap::new();
     let mut current = ProcessTimes::new();
     // Every snapshot and every accessible process handle is closed in this call.
     unsafe {
@@ -793,10 +880,16 @@ fn process_readings(
                             .iter()
                             .position(|c| *c == 0)
                             .unwrap_or(entry.szExeFile.len());
+                        let name = String::from_utf16_lossy(&entry.szExeFile[..end]);
+                        let entry_pids = pids_by_name.entry(name.to_lowercase()).or_default();
+                        if entry_pids.len() < 4 {
+                            entry_pids.push(pid);
+                        }
                         readings.push(ProcessReading {
                             pid,
-                            name: String::from_utf16_lossy(&entry.szExeFile[..end]),
+                            name,
                             value,
+                            icon: None,
                         });
                     }
                 }
@@ -806,10 +899,15 @@ fn process_readings(
         }
     }
     *previous = current;
-    top_n(group_by_name(readings), TOP_PROCESS_COUNT)
+    let mut top = top_n(group_by_name(readings), TOP_PROCESS_COUNT);
+    attach_process_icons(&mut top, &pids_by_name, icon_cache);
+    top
 }
 
-fn gpu_process_readings(gpu_pids: &[(u32, f64)]) -> Vec<ProcessReading> {
+fn gpu_process_readings(
+    gpu_pids: &[(u32, f64)],
+    icon_cache: &mut HashMap<String, Option<String>>,
+) -> Vec<ProcessReading> {
     if gpu_pids.is_empty() {
         return Vec::new();
     }
@@ -836,14 +934,26 @@ fn gpu_process_readings(gpu_pids: &[(u32, f64)]) -> Vec<ProcessReading> {
             let _ = CloseHandle(table);
         }
     }
+    let mut pids_by_name: HashMap<String, Vec<u32>> = HashMap::new();
     let readings: Vec<ProcessReading> = gpu_pids
         .iter()
         .filter_map(|&(pid, value)| {
             let name = names.get(&pid)?.clone();
-            Some(ProcessReading { pid, name, value })
+            let entry_pids = pids_by_name.entry(name.to_lowercase()).or_default();
+            if entry_pids.len() < 4 {
+                entry_pids.push(pid);
+            }
+            Some(ProcessReading {
+                pid,
+                name,
+                value,
+                icon: None,
+            })
         })
         .collect();
-    top_n(group_by_name(readings), TOP_PROCESS_COUNT)
+    let mut top = top_n(group_by_name(readings), TOP_PROCESS_COUNT);
+    attach_process_icons(&mut top, &pids_by_name, icon_cache);
+    top
 }
 
 fn group_by_name(readings: Vec<ProcessReading>) -> Vec<ProcessReading> {
@@ -987,9 +1097,9 @@ mod tests {
     fn groups_multi_process_apps_by_name() {
         let grouped = top_n(
             group_by_name(vec![
-                ProcessReading { pid: 20, name: "msedge.exe".into(), value: 3.5 },
-                ProcessReading { pid: 10, name: "MsEdge.exe".into(), value: 5.5 },
-                ProcessReading { pid: 30, name: "Spotify.exe".into(), value: 4.0 },
+                ProcessReading { pid: 20, name: "msedge.exe".into(), value: 3.5, icon: None },
+                ProcessReading { pid: 10, name: "MsEdge.exe".into(), value: 5.5, icon: None },
+                ProcessReading { pid: 30, name: "Spotify.exe".into(), value: 4.0, icon: None },
             ]),
             7,
         );
@@ -1006,23 +1116,32 @@ mod tests {
                 pid,
                 value,
                 name: String::new(),
+                icon: None,
             });
         let pids: Vec<_> = top_three(readings.into()).iter().map(|p| p.pid).collect();
         assert_eq!(pids, [3, 1, 2]);
     }
 
     #[test]
+    fn resolves_current_process_exe_icon() {
+        let path = process_exe_path(std::process::id()).expect("current process exe path");
+        assert!(path.is_file());
+        let url = crate::controls::register_app_icon(&path);
+        assert!(url.contains("quiera-app"));
+    }
+
+    #[test]
     #[ignore = "reads live Windows performance counters"]
     fn live_windows_snapshot_reports_coherent_readings() {
         let session = "live-check".to_string();
-        let first = sample_performance(session.clone(), Metric::Cpu, true);
+        let first = sample_performance(session.clone(), Metric::Cpu, true, false);
         assert!(first.cpu.is_none());
         assert!(first.memory_total.unwrap_or(0) > 0);
         assert!(first.memory_used.unwrap_or(0) <= first.memory_total.unwrap_or(0));
 
         std::thread::sleep(Duration::from_secs(1));
-        let second = sample_performance(session.clone(), Metric::Cpu, true);
-        let third = sample_performance(session, Metric::Memory, true);
+        let second = sample_performance(session.clone(), Metric::Cpu, true, false);
+        let third = sample_performance(session, Metric::Memory, true, false);
 
         println!(
             "CPU={:?}% RAM={:?}/{:?} GPU={:?}% ({:?}) NET rx={:?} tx={:?}",

@@ -10,6 +10,8 @@ use std::time::{Duration, Instant};
 
 /// How long a miss is believed before the shell is asked again.
 pub const RETRY_AFTER: Duration = Duration::from_secs(30);
+/// Upper bound on cached icon entries so long-running process icons stay low-memory.
+const MAX_ENTRIES: usize = 128;
 
 enum Entry {
     Found(Vec<u8>),
@@ -45,7 +47,14 @@ impl IconCache {
         // Not locked while the shell works: other icons are served meanwhile.
         let png = load();
         let entry = png.clone().map_or(Entry::Missed(now), Entry::Found);
-        self.lock().insert(key.to_owned(), entry);
+        let mut guard = self.lock();
+        if guard.len() >= MAX_ENTRIES && !guard.contains_key(key) {
+            guard.retain(|_, v| matches!(v, Entry::Found(_)));
+            if guard.len() >= MAX_ENTRIES {
+                guard.clear();
+            }
+        }
+        guard.insert(key.to_owned(), entry);
         png
     }
 

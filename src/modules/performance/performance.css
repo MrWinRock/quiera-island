@@ -533,6 +533,14 @@
   line-height: 1.25;
 }
 
+.perf-proc-icon {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 3px;
+  object-fit: contain;
+}
+
 .perf-proc-badge {
   flex: none;
   display: grid;

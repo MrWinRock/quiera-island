@@ -27,6 +27,7 @@ import { NotificationsView } from "../modules/notifications/NotificationsView";
 import { startNotifications, useNotifications } from "../modules/notifications/store";
 import { ControlsView } from "../modules/controls/ControlsView";
 import { idlePinSize, PerformancePin, PerformanceView } from "../modules/performance/PerformanceView";
+import { monitor as performanceMonitor } from "../modules/performance/store";
 import type { Metric } from "../ipc/performance";
 import { useCapabilities } from "../ipc/capabilities";
 import { controlsContentSize } from "../modules/controls/format";
@@ -221,6 +222,10 @@ export function Island() {
   const hiddenTabs = caps.performance ? settings.tabs.hidden : [...settings.tabs.hidden, "performance"];
   const performanceEnabled = !hiddenTabs.includes("performance");
   const pin = performanceEnabled ? settings.performance.pin : null;
+  useEffect(() => {
+    performanceMonitor.setBackground(performanceEnabled);
+    return () => performanceMonitor.setBackground(false);
+  }, [performanceEnabled]);
   useEffect(() => {
     if (!performanceEnabled && state.tab === "performance") dispatch({ type: "tab.select", tab: "home" });
   }, [performanceEnabled, state.tab]);
@@ -542,12 +547,26 @@ export function Island() {
     return () => clearTimeout(timer);
   }, [roomy]);
 
+  // Keep the expanded Music panel from shrinking out from under the pointer when
+  // skipping tracks (e.g. lyrics loading/absent or a brief SMTC blip).
+  const mediaOpenSize = useRef<{ w: number; h: number }>({ w: 0, h: 0 });
   const lyrics = useLyrics(media.state);
   const hasMedia = Boolean(media.state);
   // The controls are always offered: the open panel always has its tabs.
   const showTabs = surface === "expanded";
   useControlsRefresh(surface === "expanded", surface === "expanded" && state.tab === "controls");
   let size = mediaSize(surface, media.state, lyricsKind(lyrics));
+  if (surface !== "expanded" || state.tab !== "home" || welcoming) {
+    mediaOpenSize.current = { w: 0, h: 0 };
+  } else if (size) {
+    mediaOpenSize.current = {
+      w: Math.max(mediaOpenSize.current.w, size[0]),
+      h: Math.max(mediaOpenSize.current.h, size[1]),
+    };
+    size = [mediaOpenSize.current.w, mediaOpenSize.current.h, size[2]];
+  } else if (mediaOpenSize.current.w > 0 && mediaOpenSize.current.h > 0) {
+    size = [mediaOpenSize.current.w, mediaOpenSize.current.h, 30];
+  }
   if (surface === "idle" && pin) size = idlePinSize(pin);
   if (surface === "peek" && state.peek?.id.startsWith(SYSTEM_PEEK_PREFIX)) size = systemPeekSize(systemPeek);
   if (surface === "launcher") size = launcherSize(launcherRows);
@@ -582,7 +601,7 @@ export function Island() {
                   ? WELCOME_SIZE
                   : hasMedia
                     ? (size ?? CLOCK_PANEL_SIZE)
-                    : CLOCK_PANEL_SIZE;
+                    : (size ?? CLOCK_PANEL_SIZE);
     size = showTabs ? [Math.max(w, 300, tabsWidth(tabCounts)), h + TAB_BAR_HEIGHT, r] : [w, h, r];
   }
   const target = risen ? targetFor(surface, state.hovered || (near && passThrough), size) : RISEN;

@@ -133,6 +133,40 @@ describe("performance sampling", () => {
     expect(store.get().history[0].at).toBeGreaterThanOrEqual(Date.now() - 60_000);
     stop();
   });
+
+  it("keeps continuous lightweight background history across panel open and close", async () => {
+    const collect = vi.fn(async (_request: SampleRequest) => ({
+      ...snapshot,
+      processes: [{ pid: 1, name: "app.exe", value: 12, icon: "http://quiera-app.localhost/abc" }],
+    }));
+    const store = createMonitor(collect);
+    store.setBackground(true);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(collect).toHaveBeenCalledTimes(2);
+    expect(collect.mock.calls.every(([r]) => !r.panel && r.background)).toBe(true);
+    const bgSession = collect.mock.calls[0][0].session;
+
+    // Opening the panel reuses the same session (no gap) and upgrades immediately to 1s full polling.
+    const stopPanel = store.watch("cpu", true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(collect.mock.calls.at(-1)?.[0]).toMatchObject({ session: bgSession, panel: true, background: false });
+    expect(store.get().history).toHaveLength(3);
+    expect(chartPath(store.get().history, "cpu", Date.now(), 100).match(/M/g)).toHaveLength(1);
+    // Compact history stores only scalar points, never retaining process arrays.
+    expect("processes" in store.get().history[0].point).toBe(false);
+
+    // Closing the panel steps back down to 2s background polling while preserving latest & history.
+    stopPanel();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(collect.mock.calls.at(-1)?.[0]).toMatchObject({ session: bgSession, panel: false, background: true });
+    expect(store.get().latest).not.toBeNull();
+    expect(store.get().history.length).toBeGreaterThanOrEqual(4);
+
+    store.setBackground(false);
+    const countAfterDisable = collect.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(collect).toHaveBeenCalledTimes(countAfterDisable);
+  });
 });
 
 describe("idle pin precedence and geometry", () => {

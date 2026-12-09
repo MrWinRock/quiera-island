@@ -104,6 +104,21 @@ fn key_of(path: &Path) -> String {
     format!("{:016x}", hasher.finish())
 }
 
+/// Registers an executable path with the shared `quiera-app` icon protocol
+/// and returns its icon URL.
+pub fn register_app_icon(path: &Path) -> String {
+    const MAX_REGISTERED_APPS: usize = 256;
+    let key = key_of(path);
+    let mut known = APPS.lock().unwrap_or_else(|e| e.into_inner());
+    if known.len() >= MAX_REGISTERED_APPS && !known.contains_key(&key) {
+        known.clear();
+    }
+    known
+        .entry(key.clone())
+        .or_insert_with(|| path.to_path_buf());
+    protocol::url(APP_ICON_SCHEME, &key)
+}
+
 /// "Voicemeeter Input (VB-Audio Voicemeeter VAIO)": the endpoint's own
 /// description with its device, or the full name without one.
 fn described(o: &RawOutput) -> String {

@@ -50,6 +50,8 @@ pub(crate) struct ProcessReading {
     pub pid: u32,
     pub name: String,
     pub value: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -81,11 +83,13 @@ pub(crate) async fn performance_snapshot(
     session: String,
     metric: PerformanceMetric,
     panel: bool,
+    background: Option<bool>,
 ) -> Result<Snapshot, String> {
+    let background = background.unwrap_or(false);
     #[cfg(windows)]
     {
         tauri::async_runtime::spawn_blocking(move || {
-            crate::platform::sample_performance(session, metric, panel)
+            crate::platform::sample_performance(session, metric, panel, background)
         })
         .await
         .map_err(|error| error.to_string())
@@ -93,7 +97,7 @@ pub(crate) async fn performance_snapshot(
 
     #[cfg(not(windows))]
     {
-        let _ = (session, metric, panel);
+        let _ = (session, metric, panel, background);
         Ok(Snapshot::default())
     }
 }

@@ -17,13 +17,27 @@ let snapshot: MediaSnapshot = { state: undefined, accent: NEUTRAL_ACCENT };
 const listeners = new Set<() => void>();
 let started = false;
 let accentFor: string | null = null;
+let nullTimer: ReturnType<typeof setTimeout> | null = null;
+let skipUntil = 0;
+
+/** Brief SMTC dropouts during track navigation must not drop the open player to the clock. */
+const NULL_GRACE_MS = 900;
+const SKIP_NULL_GRACE_MS = 2500;
+const SKIP_WINDOW_MS = 3000;
+
+function clearNullTimer() {
+  if (nullTimer !== null) {
+    clearTimeout(nullTimer);
+    nullTimer = null;
+  }
+}
 
 function publish(next: MediaSnapshot) {
   snapshot = next;
   for (const l of listeners) l();
 }
 
-function receive(state: MediaState | null) {
+function applyState(state: MediaState | null) {
   publish({ ...snapshot, state });
   const art = state?.artwork ?? null;
   if (art === accentFor) return;
@@ -35,6 +49,30 @@ function receive(state: MediaState | null) {
   void extractAccent(art).then((accent) => {
     if (accentFor === art) publish({ ...snapshot, accent });
   });
+}
+
+function receive(state: MediaState | null) {
+  if (state !== null) {
+    clearNullTimer();
+    applyState(state);
+    return;
+  }
+  if (!snapshot.state) {
+    clearNullTimer();
+    applyState(null);
+    return;
+  }
+  if (nullTimer !== null) return;
+  const delay = Date.now() < skipUntil ? SKIP_NULL_GRACE_MS : NULL_GRACE_MS;
+  nullTimer = setTimeout(() => {
+    nullTimer = null;
+    applyState(null);
+  }, delay);
+}
+
+/** Notes that the user just clicked Previous/Next so brief SMTC gaps keep the player alive. */
+export function markMediaSkip(): void {
+  skipUntil = Date.now() + SKIP_WINDOW_MS;
 }
 
 /** Starts listening; later calls do nothing. */

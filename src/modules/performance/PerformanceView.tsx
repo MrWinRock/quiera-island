@@ -10,7 +10,7 @@ import {
 } from "../../ipc/performance";
 import type { Size } from "../../island/geometry";
 import { updateSettings, useSettings } from "../../settings/store";
-import { HISTORY_MS, monitor, type MonitorState, type Sample } from "./store";
+import { HISTORY_MS, monitor, type HistoryPoint, type MonitorState, type Sample } from "./store";
 import "./performance.css";
 
 /** Compact idle island size reserving width for the clock and changing digits. */
@@ -133,24 +133,24 @@ function cardReading(s: PerformanceSnapshot | null, tab: PanelTab, lang: Lang) {
 
 type Series = Metric | "sent" | "drives" | "diskWrite" | "battery";
 
-function point(s: PerformanceSnapshot, key: Series): number | null {
-  if (key === "network") return s.received;
-  if (key === "sent") return s.sent;
+function point(p: HistoryPoint, key: Series): number | null {
+  if (key === "network") return p.received;
+  if (key === "sent") return p.sent;
   if (key === "drives") {
-    if (s.diskRead == null && s.diskWrite == null) return null;
-    return (s.diskRead ?? 0) + (s.diskWrite ?? 0);
+    if (p.diskRead == null && p.diskWrite == null) return null;
+    return (p.diskRead ?? 0) + (p.diskWrite ?? 0);
   }
-  if (key === "diskWrite") return s.diskWrite ?? null;
-  if (key === "battery") return s.battery?.percent ?? null;
-  if (key === "memory") return s.memoryUsed == null || !s.memoryTotal ? null : (100 * s.memoryUsed) / s.memoryTotal;
-  return s[key];
+  if (key === "diskWrite") return p.diskWrite;
+  if (key === "battery") return p.batteryPct;
+  if (key === "memory") return p.memoryPct;
+  return p[key];
 }
 
 export function chartPath(history: Sample[], key: Series, end: number, max: number) {
   let previous = "";
   const path: string[] = [];
-  for (const { at, snapshot, session } of history) {
-    const value = point(snapshot, key);
+  for (const { at, point: samplePoint, session } of history) {
+    const value = point(samplePoint, key);
     if (value === null || at < end - HISTORY_MS) {
       previous = "";
       continue;
@@ -179,8 +179,8 @@ function buildChartGeometry(
   let current: Array<[number, number]> = [];
   let previous = "";
 
-  for (const { at, snapshot, session } of history) {
-    const value = point(snapshot, key);
+  for (const { at, point: samplePoint, session } of history) {
+    const value = point(samplePoint, key);
     if (value === null || at < end - HISTORY_MS) {
       if (current.length) {
         segments.push(current);
@@ -220,10 +220,10 @@ function buildChartGeometry(
 
 function seriesMax(history: Sample[], tab: PanelTab): number {
   if (tab === "network") {
-    return Math.max(1024, ...history.flatMap(({ snapshot: s }) => [s.received ?? 0, s.sent ?? 0]));
+    return Math.max(1024, ...history.flatMap(({ point: p }) => [p.received ?? 0, p.sent ?? 0]));
   }
   if (tab === "drives") {
-    return Math.max(1024, ...history.flatMap(({ snapshot: s }) => [(s.diskRead ?? 0) + (s.diskWrite ?? 0)]));
+    return Math.max(1024, ...history.flatMap(({ point: p }) => [(p.diskRead ?? 0) + (p.diskWrite ?? 0)]));
   }
   return 100;
 }
@@ -455,6 +455,31 @@ function processColor(name: string): string {
 
 function cleanProcessName(name: string): string {
   return name.replace(/\.exe$/i, "");
+}
+
+function ProcessIcon({ name, icon }: { name: string; icon?: string | null }) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    setFailed(false);
+  }, [icon]);
+  if (icon && !failed) {
+    return (
+      <img
+        className="perf-proc-icon"
+        src={icon}
+        alt=""
+        width={15}
+        height={15}
+        draggable={false}
+        onError={() => setFailed(true)}
+      />
+    );
+  }
+  return (
+    <span className="perf-proc-badge" style={{ background: processColor(name) }}>
+      {name.slice(0, 1).toUpperCase()}
+    </span>
+  );
 }
 
 function tempColor(c: number): string {
@@ -980,16 +1005,13 @@ export function PerformanceView({ active = true }: { active?: boolean }) {
               <ol>
                 {s.processes.slice(0, 7).map((p) => {
                   const display = cleanProcessName(p.name);
-                  const badgeBg = processColor(display);
                   const valText =
                     processMetric === "memory"
                       ? compactBytes(p.value, lang)
                       : formatPct(p.value, lang, 1);
                   return (
                     <li key={p.pid} title={p.name}>
-                      <span className="perf-proc-badge" style={{ background: badgeBg }}>
-                        {display.slice(0, 1).toUpperCase()}
-                      </span>
+                      <ProcessIcon name={display} icon={p.icon} />
                       <span className="perf-proc-name">{display}</span>
                       <span className="perf-proc-val">{valText}</span>
                     </li>

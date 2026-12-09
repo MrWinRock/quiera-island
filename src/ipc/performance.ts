@@ -30,7 +30,7 @@ export interface PerformanceSnapshot {
   adapter: string | null;
   received: number | null;
   sent: number | null;
-  processes: { pid: number; name: string; value: number }[];
+  processes: { pid: number; name: string; value: number; icon?: string | null }[];
   cpuSystem?: number | null;
   cpuUser?: number | null;
   cpuIdle?: number | null;
@@ -68,6 +68,7 @@ export interface SampleRequest {
   session: string;
   metric: Metric;
   panel: boolean;
+  background?: boolean;
 }
 
 export const performanceSnapshot = (request: SampleRequest) =>
