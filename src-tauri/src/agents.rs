@@ -1682,32 +1682,8 @@ pub async fn agents_refresh_usage(app: AppHandle) -> Vec<Usage> {
     agents_usage()
 }
 
-/// Codex keeps its limits in its session records (`~/.codex/sessions`):
-/// the newest one's last word on them, read now and then. Only numbers are read.
-fn read_codex_usage(app: &AppHandle) -> Option<(Vec<UsageWindow>, Option<String>, Option<String>)> {
-    let home = match std::env::var_os("CODEX_HOME") {
-        Some(dir) if !dir.is_empty() => PathBuf::from(dir),
-        _ => app.path().home_dir().ok()?.join(".codex"),
-    };
-    // Year, month, day: the newest folder at each level.
-    let mut dir = home.join("sessions");
-    for _ in 0..3 {
-        dir = std::fs::read_dir(&dir)
-            .ok()?
-            .flatten()
-            .filter(|e| e.path().is_dir())
-            .map(|e| e.path())
-            .max()?;
-    }
-    let newest = std::fs::read_dir(&dir)
-        .ok()?
-        .flatten()
-        .filter(|e| e.path().extension().is_some_and(|x| x == "jsonl"))
-        .max_by_key(|e| e.metadata().and_then(|m| m.modified()).ok())?
-        .path();
-    let text = std::fs::read(&newest).ok()?;
-    let tail = &text[text.len().saturating_sub(512 * 1024)..];
-    let tail = String::from_utf8_lossy(tail);
+/// Extracts the newest non-empty Codex `rate_limits` entry from a session JSONL tail.
+fn parse_codex_usage_tail(tail: &str) -> Option<(Vec<UsageWindow>, Option<String>, Option<String>)> {
     tail.lines()
         .rev()
         .filter(|l| l.contains("\"rate_limits\""))
@@ -1717,6 +1693,10 @@ fn read_codex_usage(app: &AppHandle) -> Option<(Vec<UsageWindow>, Option<String>
                 .get("payload")
                 .and_then(|p| p.get("rate_limits"))
                 .or_else(|| record.get("rate_limits"))?;
+            let windows = codex_usage(limits);
+            if windows.is_empty() {
+                return None;
+            }
             let plan = limits
                 .get("plan_type")
                 .or_else(|| record.get("plan_type"))
@@ -1727,8 +1707,82 @@ fn read_codex_usage(app: &AppHandle) -> Option<(Vec<UsageWindow>, Option<String>
                 .or_else(|| record.get("email"))
                 .and_then(Value::as_str)
                 .and_then(mask_email);
-            Some((codex_usage(limits), plan, account))
+            Some((windows, plan, account))
         })
+}
+
+fn read_tail(path: &Path, max_bytes: u64) -> Option<String> {
+    use std::io::{Seek, SeekFrom};
+    let mut file = std::fs::File::open(path).ok()?;
+    let len = file.metadata().ok()?.len();
+    if len > max_bytes {
+        file.seek(SeekFrom::End(-(max_bytes as i64))).ok()?;
+    }
+    let mut buf = Vec::with_capacity(len.min(max_bytes) as usize);
+    file.read_to_end(&mut buf).ok()?;
+    Some(String::from_utf8_lossy(&buf).into_owned())
+}
+
+fn read_codex_usage_in(
+    sessions_dir: &Path,
+) -> Option<(Vec<UsageWindow>, Option<String>, Option<String>)> {
+    let subdirs_desc = |dir: &Path| -> Vec<PathBuf> {
+        let mut dirs: Vec<PathBuf> = std::fs::read_dir(dir)
+            .ok()
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.is_dir())
+            .collect();
+        dirs.sort_by(|a, b| b.cmp(a));
+        dirs
+    };
+    const MAX_DAYS: usize = 14;
+    const MAX_FILES: usize = 20;
+    let mut days_checked = 0usize;
+    let mut files_checked = 0usize;
+    'outer: for year in subdirs_desc(sessions_dir) {
+        for month in subdirs_desc(&year) {
+            for day in subdirs_desc(&month) {
+                days_checked += 1;
+                if days_checked > MAX_DAYS {
+                    break 'outer;
+                }
+                let mut files: Vec<(Option<SystemTime>, PathBuf)> = std::fs::read_dir(&day)
+                    .ok()
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                    .filter(|e| e.path().extension().is_some_and(|x| x == "jsonl"))
+                    .map(|e| (e.metadata().and_then(|m| m.modified()).ok(), e.path()))
+                    .collect();
+                files.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
+                for (_, path) in files {
+                    files_checked += 1;
+                    if files_checked > MAX_FILES {
+                        break 'outer;
+                    }
+                    if let Some(tail) = read_tail(&path, 512 * 1024)
+                        && let Some(found) = parse_codex_usage_tail(&tail)
+                    {
+                        return Some(found);
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Codex keeps its limits in its session records (`~/.codex/sessions`):
+/// the newest one's last word on them, read now and then. Only numbers are read.
+fn read_codex_usage(app: &AppHandle) -> Option<(Vec<UsageWindow>, Option<String>, Option<String>)> {
+    let home = match std::env::var_os("CODEX_HOME") {
+        Some(dir) if !dir.is_empty() => PathBuf::from(dir),
+        _ => app.path().home_dir().ok()?.join(".codex"),
+    };
+    read_codex_usage_in(&home.join("sessions"))
 }
 
 fn antigravity_usage_command(program: &Path) -> std::process::Command {
@@ -3360,6 +3414,52 @@ mod tests {
                 label: None,
             }]
         );
+    }
+
+    #[test]
+    fn skips_empty_codex_rate_limits_and_falls_back_across_sessions() {
+        let valid = json!({
+            "payload": {
+                "rate_limits": {
+                    "limit_id": "codex",
+                    "primary": { "used_percent": 99.0, "window_minutes": 300, "resets_at": 1_796_731_299u64 },
+                    "secondary": { "used_percent": 37.0, "window_minutes": 10080, "resets_at": 1_796_891_391u64 },
+                    "plan_type": "plus"
+                }
+            }
+        });
+        let trailing_empty = json!({
+            "payload": {
+                "rate_limits": {
+                    "limit_id": "premium",
+                    "primary": null,
+                    "secondary": null,
+                    "plan_type": "plus"
+                }
+            }
+        });
+        let tail = format!("{valid}\n{trailing_empty}\n");
+        let (windows, plan, account) = parse_codex_usage_tail(&tail).unwrap();
+        assert_eq!(windows.len(), 2);
+        assert_eq!((windows[0].minutes, windows[0].used), (300, 99.0));
+        assert_eq!((windows[1].minutes, windows[1].used), (10080, 37.0));
+        assert_eq!(plan.as_deref(), Some("Plus"));
+        assert_eq!(account, None);
+
+        // Falls back from a newer day/session with no usable rate_limits to an older one.
+        let root = std::env::temp_dir().join(format!("quiera-codex-usage-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let older_day = root.join("2026").join("12").join("08");
+        let newer_day = root.join("2026").join("12").join("09");
+        std::fs::create_dir_all(&older_day).unwrap();
+        std::fs::create_dir_all(&newer_day).unwrap();
+        std::fs::write(older_day.join("older.jsonl"), &tail).unwrap();
+        std::fs::write(newer_day.join("fresh.jsonl"), format!("{trailing_empty}\n")).unwrap();
+
+        let (found_windows, found_plan, _) = read_codex_usage_in(&root).unwrap();
+        assert_eq!(found_windows, windows);
+        assert_eq!(found_plan.as_deref(), Some("Plus"));
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
