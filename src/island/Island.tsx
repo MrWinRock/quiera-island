@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useReducer, useRef, useState, type ReactNode, lazy, Suspense } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { createIslandController } from "../machine/controller";
-import { AGENTS_ACTIVITY, AGENTS_PEEK, CALENDAR_ACTIVITY, CALENDAR_PEEK, initialState, reduce, shownActivity, surfaceOf, TIMER_ACTIVITY, type Surface, type Tab } from "../machine/island-machine";
+import { AGENTS_ACTIVITY, AGENTS_PEEK, CALENDAR_ACTIVITY, CALENDAR_PEEK, initialState, PROGRESS_ACTIVITY, reduce, shownActivity, surfaceOf, TIMER_ACTIVITY, type Surface, type Tab } from "../machine/island-machine";
 import { benchRequested, runBench } from "../dev/bench";
 // Development only: loaded on demand, so neither it nor its CSS ships.
 const DebugPanel = import.meta.env.DEV ? lazy(() => import("../dev/DebugPanel").then((m) => ({ default: m.DebugPanel }))) : null;
@@ -64,6 +64,7 @@ import {
 } from "../modules/agents/AgentsViews";
 import { PLAN_CARD_SIZE, agentNews, agentsLayout, diffCardSize, leadSession, needsYou, questionCardSize, requestDetail } from "../modules/agents/format";
 import { startAgents, useAgentSessions, useAgentsUsage } from "../modules/agents/store";
+import { PROGRESS_SIZE, ProgressPanel, ProgressPill, useProgress, type ProgressItem } from "../modules/progress/ProgressView";
 import { listen } from "@tauri-apps/api/event";
 import { agentKeyboard, agentSound, connectClaude, onAgentsOffer, type AgentSession, type AgentUsage } from "../ipc/agents";
 import { updateSettings } from "../settings/store";
@@ -134,6 +135,7 @@ function viewFor(
   state: { tab: Tab; dragging: boolean; peekId: string | null; welcome: boolean; timer: boolean; timerSet: boolean },
   calendar: { meeting: CalendarEvent | null; shown: boolean; coming: readonly CalendarEvent[] },
   agents: AgentsView,
+  progress: { active: ProgressItem | null; items: ProgressItem[]; open(): void },
   pin: Metric | null,
   hasMedia: boolean,
   onLauncherRows: (rows: number) => void,
@@ -168,6 +170,7 @@ function viewFor(
         const usage = agents.usage.find((u) => u.agent === session.agent);
         return { key: "activity:agents", content: <AgentsActivity session={session} more={more} usage={usage} /> };
       }
+      if (progress.active) return { key: "activity:progress", content: <ProgressPill item={progress.active} onOpen={progress.open} /> };
       return { key: surface, content: <MediaActivity /> };
     case "peek":
       // Peeks of different kinds crossfade; a peek updated in place does not.
@@ -193,6 +196,7 @@ function viewFor(
       if (tab === "notifications") return { key: "expanded:notifications", content: <NotificationsView /> };
       if (tab === "controls") return { key: "expanded:controls", content: <ControlsView /> };
       if (tab === "performance") return { key: "expanded:performance", content: <PerformanceView /> };
+      if (tab === "progress") return { key: "expanded:progress", content: <ProgressPanel items={progress.items} /> };
       if (welcome) return { key: "expanded:welcome", content: <WelcomeTour /> };
       return hasMedia ? { key: "expanded:media", content: <MediaExpanded /> } : { key: "expanded:clock", content: <ClockPanel /> };
   }
@@ -354,6 +358,12 @@ export function Island() {
     return () => clearTimeout(timer);
   }, [welcome]);
   const currentActivity = shownActivity(state.activities, state.pinnedTab);
+  const progress = useProgress();
+  const progressLive = progress.lead !== null && !hiddenTabs.includes("progress");
+  useEffect(() => {
+    dispatch(progressLive ? { type: "activity.set", activity: { id: PROGRESS_ACTIVITY, priority: 17 } } : { type: "activity.clear", id: PROGRESS_ACTIVITY });
+  }, [progressLive]);
+  const activeProgress = currentActivity?.id === PROGRESS_ACTIVITY ? progress.lead : null;
   const welcoming = welcome && currentActivity?.id === WELCOME;
 
   // The timer: a live activity while it exists.
@@ -549,6 +559,7 @@ export function Island() {
     notifications: notifItems.length,
     calendar: coming.length,
     agents: agentSessions.length + agentsUsage.length,
+    progress: progress.items.length,
   };
   /** The open island is at least as wide as its tab bar (the tabs, and the settings at the end). */
   const tabsWidth = (counts: Partial<Record<Tab, number>>) =>
@@ -627,12 +638,15 @@ export function Island() {
   if (surface === "activity" && meetingShown) size = CALENDAR_ACTIVITY_SIZE;
   if (surface === "peek" && state.peek?.id === CALENDAR_PEEK) size = CALENDAR_PEEK_SIZE;
   if (surface === "activity" && agentsShown && agentLead) size = agentLead.session.request ? requestSize(agentLead.session) : AGENTS_ACTIVITY_SIZE;
+  if (surface === "activity" && activeProgress && !reviewed) size = PROGRESS_SIZE;
   if (surface === "peek" && state.peek?.id === AGENTS_PEEK) size = AGENTS_PEEK_SIZE;
   if (surface === "peek" && state.peek?.id === AGENTS_OFFER_PEEK) size = AGENTS_OFFER_SIZE;
   if (surface === "expanded") {
     const [w, h, r] =
       state.tab === "performance"
         ? [650, 326, 28]
+        : state.tab === "progress"
+        ? [460, Math.min(310, 20 + Math.max(1, progress.items.length) * 62), 28]
         : state.tab === "mirror"
         ? MIRROR_SIZE
         : state.tab === "calendar"
@@ -697,6 +711,14 @@ export function Island() {
         dispatch({ type: "tab.select", tab: "agents" });
       } : undefined,
       offer: offer && { state: offer, onConnect: () => answerOffer(true), onLater: () => answerOffer(false) },
+    },
+    {
+      active: reviewed ? null : activeProgress,
+      items: progress.items,
+      open: () => {
+        dispatch({ type: "press" });
+        dispatch({ type: "tab.select", tab: "progress" });
+      },
     },
     pin,
     hasMedia,

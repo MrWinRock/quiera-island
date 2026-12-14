@@ -10,6 +10,7 @@ import { TimerIcon } from "../modules/timer/TimerViews";
 import { CalendarIcon } from "../modules/calendar/CalendarViews";
 import { MirrorIcon } from "../modules/mirror/MirrorView";
 import { AgentsIcon } from "../modules/agents/AgentsViews";
+import { ProgressIcon } from "../modules/progress/ProgressView";
 import { useT, type Messages } from "../i18n";
 import { orderTabs, tabShown } from "./tabs";
 import { openSettings } from "../ipc/settings";
@@ -38,6 +39,8 @@ export function tabFace(id: Tab, labels: Messages["tabs"], hasMedia: boolean): {
       return { label: labels.calendar, icon: <CalendarIcon size={17} /> };
     case "agents":
       return { label: labels.agents, icon: <AgentsIcon size={17} /> };
+    case "progress":
+      return { label: labels.progress, icon: <ProgressIcon /> };
     case "controls":
       return { label: labels.controls, icon: <SlidersIcon size={17} /> };
     case "performance":

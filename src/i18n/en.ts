@@ -38,6 +38,7 @@ export const en: Messages = {
     opencodeMissing: "OpenCode wasn’t found on this PC.",
   },
   tabs: {
+    progress: "Progress",
     performance: "Performance",
     playing: "Playing",
     clock: "Clock",
@@ -50,6 +51,14 @@ export const en: Messages = {
     mirror: "Mirror",
     agents: "Agents",
     settings: "Quiera settings",
+  },
+  progress: {
+    running: "Running",
+    succeeded: "Passed",
+    failed: "Failed",
+    empty: "No recent progress updates",
+    open: "Open result",
+    openFailed: "The result couldn’t be opened.",
   },
   performance: {
     cpu: "CPU",
@@ -203,9 +212,9 @@ export const en: Messages = {
   launcher: {
     clipboard: "Clipboard history",
     searchClipboard: "Search",
-    noClips: "No matching clipboard item",
+    noClips: "No matching clipboard items",
     quicklink: "Pinned",
-    snippet: "Saved snippet",
+    snippet: "Snippet",
     actionFailed: "Couldn’t open or copy this item.",
     noApprovals: "No agent request is waiting.",
     placeholder: "An app, a file, “images”, a calculation…",

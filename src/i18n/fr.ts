@@ -36,6 +36,7 @@ export const fr = {
     opencodeMissing: "OpenCode est introuvable sur ce PC.",
   },
   tabs: {
+    progress: "Progression",
     performance: "Performances",
     playing: "Lecture",
     clock: "Heure",
@@ -48,6 +49,14 @@ export const fr = {
     mirror: "Miroir",
     agents: "Agents",
     settings: "Réglages de Quiera",
+  },
+  progress: {
+    running: "En cours",
+    succeeded: "Réussi",
+    failed: "Échec",
+    empty: "Aucune progression récente",
+    open: "Ouvrir le résultat",
+    openFailed: "Impossible d’ouvrir le résultat.",
   },
   performance: {
     cpu: "CPU",

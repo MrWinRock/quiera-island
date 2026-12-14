@@ -14,6 +14,9 @@ fn main() {
             quiera_lib::run_agent_status(&args.next().unwrap_or_default());
             return;
         }
+        Some(quiera_lib::PROGRESS_ARG) => {
+            std::process::exit(i32::from(!quiera_lib::run_progress_cli()));
+        }
         _ => {}
     }
     quiera_lib::run()

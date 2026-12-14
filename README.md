@@ -53,6 +53,16 @@ A Dynamic Island for Windows: an island at the top of your screen for music and 
 - Mute an app’s island pop-ups from the Notifications tab. Its items stay in the list.
 - Choose an island position for each display, or have Quiera follow the display with the active window.
 
+**Live progress**
+
+Run a build or tests through the PowerShell wrapper to see the command’s state in the island and open its log afterward:
+
+```powershell
+.\scripts\watch-progress.ps1 -Label 'Frontend tests' -Command pnpm -CommandArguments @('test')
+```
+
+Scripts can also pipe a UTF-8 JSON object to `quiera.exe --progress`. Use the same `id` for each update, with `label`, `state` (`running`, `succeeded` or `failed`), and optional `percent`, `detail` and `result` (a web link, folder, or text log).
+
 **Behaves well**
 - Every setting applies at once: start with Windows, screen, hover, shortcut, lyrics, each module and peek.
 - Steps aside for fullscreen apps, follows display changes and recovers from web view crashes.

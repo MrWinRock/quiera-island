@@ -1,0 +1,87 @@
+.progress-pill {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  height: 100%;
+  padding: 0 15px;
+  border: 0;
+  background: transparent;
+  color: var(--text-1);
+  font: 600 12px var(--font-ui);
+  cursor: pointer;
+}
+
+.progress-pill svg, .progress-row svg {
+  flex: none;
+  color: #9ebcfd;
+}
+
+.progress-title, .progress-info strong, .progress-info span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.progress-title { flex: 1; text-align: left; }
+
+.progress-label {
+  color: var(--text-2);
+  font-size: 11px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.progress-label[data-state="succeeded"] { color: #91e5ad; }
+.progress-label[data-state="failed"], .progress-error { color: var(--danger); }
+
+.progress-meter {
+  appearance: none;
+  width: 52px;
+  height: 3px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 6px;
+  background: var(--fill-active);
+}
+
+.progress-meter::-webkit-progress-bar { background: var(--fill-active); }
+.progress-meter::-webkit-progress-value { background: #a6bdff; border-radius: 6px; }
+.progress-meter:indeterminate { background: linear-gradient(90deg, var(--fill-active), #a6bdff, var(--fill-active)); }
+
+.progress-list {
+  box-sizing: border-box;
+  height: 100%;
+  overflow: auto;
+  margin: 0;
+  padding: 8px 14px 14px;
+  list-style: none;
+}
+
+.progress-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  margin-bottom: 5px;
+  padding: 3px 9px;
+  border-radius: 10px;
+  background: var(--card);
+}
+
+.progress-info { display: grid; flex: 1; min-width: 0; gap: 2px; font-size: 12px; }
+.progress-info > span:not(.progress-error) { color: var(--text-2); }
+.progress-info .progress-meter { width: min(150px, 100%); }
+
+.progress-result {
+  border: 0;
+  border-radius: 7px;
+  padding: 5px 8px;
+  background: var(--fill-active);
+  color: var(--text-1);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.progress-empty { padding: 20px; color: var(--text-2); text-align: center; }

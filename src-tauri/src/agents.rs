@@ -2235,6 +2235,9 @@ struct DevWindow {
 pub fn start(app: &AppHandle) {
     let handle = app.clone();
     crate::platform::serve_agent_pipe(move |line, alive| {
+        if let Ok(progress) = serde_json::from_str::<crate::progress::Envelope>(&line) {
+            return progress.publish(&handle).then(|| "ok".to_owned());
+        }
         if cfg!(debug_assertions)
             && let Ok(dev) = serde_json::from_str::<DevDecide>(&line)
         {

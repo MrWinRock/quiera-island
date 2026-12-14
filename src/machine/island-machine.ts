@@ -19,7 +19,7 @@ export interface PeekState {
 }
 
 /** What the open panel shows: "home" is the player, or the clock without music. */
-export type Tab = "home" | "timer" | "calendar" | "agents" | "controls" | "performance" | "mirror" | "shelf" | "clipboard" | "notifications";
+export type Tab = "home" | "timer" | "calendar" | "agents" | "controls" | "performance" | "mirror" | "shelf" | "clipboard" | "notifications" | "progress";
 
 /** The notification peek: opening the island over it leads to its tab. */
 export const NOTIFICATION_PEEK = "system:notification";
@@ -34,6 +34,7 @@ export const CALENDAR_PEEK = "calendar";
 /** AI agents at work, or waiting: their live activity and peeks lead to their tab. */
 export const AGENTS_ACTIVITY = "agents";
 export const AGENTS_PEEK = "agents";
+export const PROGRESS_ACTIVITY = "progress";
 
 /** Urgent activities (approval requests, ringing timer, welcome) always surface on the closed notch. */
 const URGENT_ACTIVITY_PRIORITY = 40;
@@ -43,6 +44,7 @@ function tabOfActivity(id: string | undefined): Tab | null {
   if (id === TIMER_ACTIVITY) return "timer";
   if (id === CALENDAR_ACTIVITY) return "calendar";
   if (id === AGENTS_ACTIVITY) return "agents";
+  if (id === PROGRESS_ACTIVITY) return "progress";
   return null;
 }
 
@@ -52,6 +54,7 @@ function activityOfTab(tab: Tab): string | null {
   if (tab === "timer") return TIMER_ACTIVITY;
   if (tab === "calendar") return CALENDAR_ACTIVITY;
   if (tab === "agents") return AGENTS_ACTIVITY;
+  if (tab === "progress") return PROGRESS_ACTIVITY;
   return null;
 }
 

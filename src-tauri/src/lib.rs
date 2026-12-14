@@ -15,6 +15,7 @@ mod notifications;
 mod peeks;
 mod performance;
 mod platform;
+mod progress;
 mod protocol;
 mod recovery;
 mod settings;
@@ -28,6 +29,7 @@ use platform::Capabilities;
 use tauri::Manager;
 
 pub use agents::{EVENT_ARG as AGENT_EVENT_ARG, STATUS_ARG as AGENT_STATUS_ARG};
+pub use progress::{ARG as PROGRESS_ARG, run_cli as run_progress_cli};
 
 /// Quiera started as an AI agent's hook: see `agents`.
 pub fn run_agent_hook(source: &str) {
@@ -183,6 +185,8 @@ pub fn run() {
             island::island_shortcut_recording,
             system::get_fullscreen,
             performance::performance_snapshot,
+            progress::progress_items,
+            progress::progress_open,
             performance::open_task_manager,
             media::get_media,
             media::media_play_pause,
