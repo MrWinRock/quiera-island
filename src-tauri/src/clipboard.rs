@@ -328,6 +328,35 @@ pub fn clipboard_items() -> Vec<ClipItem> {
     history().items()
 }
 
+#[tauri::command]
+pub fn clipboard_search(query: &str) -> Vec<ClipItem> {
+    let query = query.trim().to_lowercase();
+    history()
+        .entries
+        .iter()
+        .filter(|entry| {
+            let text = match &entry.data {
+                Data::Text(text) => text,
+                Data::Image { .. } => &entry.item.preview,
+            };
+            query.is_empty() || text.to_lowercase().contains(&query)
+        })
+        .take(7)
+        .map(|entry| entry.item.clone())
+        .collect()
+}
+
+#[tauri::command]
+pub fn clipboard_copy_snippet(index: usize) -> Result<(), String> {
+    let settings = crate::settings::get();
+    let item = settings
+        .clipboard
+        .snippets
+        .get(index)
+        .ok_or("no such snippet")?;
+    platform::write_clipboard(&ClipContent::Text(item.value.clone()))
+}
+
 /// Puts an item back on the clipboard and moves it to the top.
 #[tauri::command]
 pub fn clipboard_copy(app: AppHandle, id: u32) -> Result<(), String> {

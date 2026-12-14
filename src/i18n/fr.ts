@@ -1,6 +1,19 @@
 /** French: the source of every text in the interface (see `./index.ts`). */
 export const fr = {
   workflow: {
+    quicklinks: "Liens et dossiers épinglés",
+    quicklinksHint: "Recherche par nom dans le lanceur. Les éléments épinglés s’affichent aussi sans recherche.",
+    snippets: "Textes enregistrés",
+    snippetsHint: "Seuls les textes ajoutés ici sont conservés au redémarrage. Retrouve-les par nom dans le lanceur.",
+    name: "Nom",
+    destination: "Adresse web ou chemin absolu d’un dossier",
+    snippetText: "Texte à copier",
+    add: "Ajouter",
+    save: "Enregistrer",
+    edit: "Modifier",
+    remove: "Supprimer",
+    cancel: "Annuler",
+    invalidTarget: "Saisis une adresse web ou le chemin absolu d’un dossier.",
     quietApps: "Applications silencieuses",
     quietAppsHint: "Coupe les alertes d’une application depuis une de ses notifications. Elles restent dans la liste.",
     quiet: (name: string) => `Couper les alertes de ${name}`,
@@ -188,6 +201,13 @@ export const fr = {
     updateHow: "Icône Quiera › Installer",
   },
   launcher: {
+    clipboard: "Historique du presse-papiers",
+    searchClipboard: "Rechercher",
+    noClips: "Aucun résultat dans le presse-papiers",
+    quicklink: "Épinglé",
+    snippet: "Texte enregistré",
+    actionFailed: "Impossible d’ouvrir ou de copier cet élément.",
+    noApprovals: "Aucune demande d’agent en attente.",
     placeholder: "Une app, un fichier, « images », un calcul…",
     indexing: "Indexation des fichiers…",
     open: "Ouvrir ↵",

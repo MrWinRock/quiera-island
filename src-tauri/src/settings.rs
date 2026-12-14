@@ -226,6 +226,7 @@ pub struct Launcher {
     pub enabled: bool,
     pub shortcut: Shortcut,
     pub index_files: bool,
+    pub quicklinks: Vec<SavedEntry>,
 }
 
 impl Default for Launcher {
@@ -234,6 +235,7 @@ impl Default for Launcher {
             enabled: true,
             shortcut: Shortcut::AltSpace,
             index_files: true,
+            quicklinks: Vec::new(),
         }
     }
 }
@@ -282,11 +284,15 @@ impl Default for Notifications {
 #[serde(default, rename_all = "camelCase")]
 pub struct Clipboard {
     pub enabled: bool,
+    pub snippets: Vec<SavedEntry>,
 }
 
 impl Default for Clipboard {
     fn default() -> Self {
-        Self { enabled: true }
+        Self {
+            enabled: true,
+            snippets: Vec::new(),
+        }
     }
 }
 
@@ -388,6 +394,12 @@ impl Settings {
         self.version = VERSION;
         self.media.lyrics_offset_ms = self.media.lyrics_offset_ms.clamp(-5000, 5000);
         self.calendar.remind_minutes = self.calendar.remind_minutes.clamp(1, 60);
+        self.launcher
+            .quicklinks
+            .retain(|entry| !entry.name.trim().is_empty() && !entry.value.trim().is_empty());
+        self.clipboard
+            .snippets
+            .retain(|entry| !entry.name.trim().is_empty() && !entry.value.trim().is_empty());
         self
     }
 }

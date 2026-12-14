@@ -48,10 +48,10 @@ export interface Settings {
   calendar: { links: string[]; remindMinutes: number };
   /** AI agents: answering their permissions from the island; Claude Code offered once. */
   agents: { approve: boolean; claudeAsked: boolean; usage: boolean; usageAlert: boolean; sound: boolean };
-  launcher: { enabled: boolean; shortcut: Shortcut; indexFiles: boolean };
+  launcher: { enabled: boolean; shortcut: Shortcut; indexFiles: boolean; quicklinks: SavedEntry[] };
   media: { lyrics: boolean; netease: boolean; lyricsOffsetMs: number };
   notifications: { enabled: boolean; peek: boolean; quietApps: SavedEntry[] };
-  clipboard: { enabled: boolean };
+  clipboard: { enabled: boolean; snippets: SavedEntry[] };
   peeks: { power: boolean; audioDevice: boolean; bluetooth: boolean; capsLock: boolean; volume: boolean };
   shelf: { keep: boolean };
 }
@@ -72,10 +72,10 @@ export const DEFAULT_SETTINGS: Settings = {
   performance: { pin: null },
   calendar: { links: [], remindMinutes: 10 },
   agents: { approve: true, claudeAsked: false, usage: true, usageAlert: true, sound: true },
-  launcher: { enabled: true, shortcut: "Alt+Espace", indexFiles: true },
+  launcher: { enabled: true, shortcut: "Alt+Espace", indexFiles: true, quicklinks: [] },
   media: { lyrics: true, netease: false, lyricsOffsetMs: 0 },
   notifications: { enabled: true, peek: true, quietApps: [] },
-  clipboard: { enabled: true },
+  clipboard: { enabled: true, snippets: [] },
   peeks: { power: true, audioDevice: true, bluetooth: true, capsLock: true, volume: true },
   shelf: { keep: false },
 };

@@ -399,7 +399,10 @@ button {
   box-shadow: 0 0 0 2px rgba(10, 132, 255, 0.6);
 }
 
+.saved-entry-form { display: grid; gap: 8px; width: 100%; }
+.saved-entry-form textarea { resize: vertical; min-height: 70px; font: inherit; }
 .saved-entry-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.saved-destination { overflow-wrap: anywhere; }
 
 .input::placeholder {
   color: var(--text-3);

@@ -1,4 +1,6 @@
 import type { FileHit, LauncherApp } from "../../ipc/launcher";
+import type { ClipItem } from "../../ipc/clipboard";
+import type { SavedEntry } from "../../ipc/settings";
 import { timerRequests } from "../timer/duration";
 import { calculate } from "./calc";
 import { normalize, rank } from "./search";
@@ -10,7 +12,18 @@ export type Result =
   | { kind: "file"; id: string; file: FileHit }
   | { kind: "web"; id: string; query: string }
   | { kind: "agent"; id: string; agent: "claude" | "codex"; task: string }
-  | { kind: "settings"; id: string };
+  | { kind: "settings"; id: string }
+  | { kind: "clipboard"; id: string }
+  | { kind: "review"; id: string }
+  | { kind: "clip"; id: string; item: ClipItem }
+  | SavedResult;
+
+type SavedResult = { kind: "quicklink" | "snippet"; id: string; index: number; name: string };
+
+export function clipboardQuery(query: string): string | null {
+  const match = /^(?:clip|clipboard|presse-papiers)(?:[\s:]+(.*))?$/i.exec(query.trim());
+  return match ? (match[1] ?? "").trim() : null;
+}
 
 /** Words that open Quiera's own settings. */
 const SETTINGS_WORDS = ["reglages", "parametres", "settings", "preferences", "quiera"];
@@ -41,17 +54,47 @@ const MAX_APPS = 3;
  * The list under the search bar: a timer or a calculation when the text is
  * one, the best apps, then files, and always a web search last.
  */
-export function compose(query: string, apps: LauncherApp[], files: FileHit[], usage: Record<string, number>): Result[] {
+export function compose(
+  query: string,
+  apps: LauncherApp[],
+  files: FileHit[],
+  usage: Record<string, number>,
+  saved?: { quicklinks: SavedEntry[]; snippets: SavedEntry[]; clips: ClipItem[]; clipboardEnabled: boolean },
+): Result[] {
   const q = query.trim();
-  if (!q) return [];
+  if (saved && clipboardQuery(q) !== null) {
+    return saved.clips.map((item) => ({ kind: "clip", id: `clip:${item.id}`, item }));
+  }
+  const normalized = normalize(q);
+  const savedResults = (kind: "quicklink" | "snippet", entries: SavedEntry[]): SavedResult[] =>
+    entries.flatMap((entry, index) => normalize(entry.name).includes(normalized)
+      ? [{ kind, id: `${kind}:${index}`, index, name: entry.name }]
+      : []);
+  const quicklinks = savedResults("quicklink", saved?.quicklinks ?? []);
+  if (!q) {
+    const actions: Result[] = saved?.clipboardEnabled ? [{ kind: "clipboard", id: "clipboard" }] : [];
+    return [...actions, ...quicklinks].slice(0, MAX_ROWS);
+  }
   const list: Result[] = [];
   const asked = agentRequest(q);
   if (asked) list.push({ kind: "agent", id: `agent:${asked.agent}`, ...asked });
   if (asksForSettings(q)) list.push({ kind: "settings", id: "settings" });
+  if (saved && /^(review|approval[s]?|demandes?)$/i.test(q)) list.push({ kind: "review", id: "review" });
   for (const { ms, pomodoro } of timerRequests(q)) list.push({ kind: "timer", id: `timer:${ms}:${pomodoro}`, ms, pomodoro });
   const value = calculate(q);
   if (value !== null) list.push({ kind: "calc", id: "calc", value });
-  for (const app of rank(apps, q, usage, MAX_APPS)) list.push({ kind: "app", id: `app:${app.key}`, app });
+  const snippets = savedResults("snippet", saved?.snippets ?? []);
+  const exact = (result: SavedResult) => normalize(result.name) === normalized;
+  const matches = [...quicklinks, ...snippets]
+    .sort((a, b) => Number(exact(b)) - Number(exact(a)))
+    .slice(0, 3);
+  list.unshift(...matches.filter(exact));
+  list.push(...matches.filter((result) => !exact(result)));
+  list.splice(MAX_ROWS - 1);
+  const appLimit = Math.min(MAX_APPS, MAX_ROWS - 1 - list.length);
+  if (appLimit > 0) {
+    for (const app of rank(apps, q, usage, appLimit)) list.push({ kind: "app", id: `app:${app.key}`, app });
+  }
   const room = MAX_ROWS - 1 - list.length;
   for (const file of files.slice(0, Math.max(room, 0))) {
     list.push({ kind: "file", id: `file:${file.generation}:${file.id}`, file });

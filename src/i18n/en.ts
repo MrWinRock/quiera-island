@@ -3,6 +3,19 @@ import type { Messages } from "./index";
 
 export const en: Messages = {
   workflow: {
+    quicklinks: "Pinned links and folders",
+    quicklinksHint: "Search by name in the launcher. Pinned items also appear when the search is empty.",
+    snippets: "Saved snippets",
+    snippetsHint: "Only text you add here is saved across restarts. Search for a snippet by name in the launcher.",
+    name: "Name",
+    destination: "Web address or absolute folder path",
+    snippetText: "Text to copy",
+    add: "Add",
+    save: "Save",
+    edit: "Edit",
+    remove: "Remove",
+    cancel: "Cancel",
+    invalidTarget: "Enter a web address or an absolute folder path.",
     quietApps: "Quiet apps",
     quietAppsHint: "Mute an app from one of its notifications. Its notifications still appear in the list.",
     quiet: (name: string) => `Mute pop-ups from ${name}`,
@@ -188,6 +201,13 @@ export const en: Messages = {
     updateHow: "Quiera icon › Install",
   },
   launcher: {
+    clipboard: "Clipboard history",
+    searchClipboard: "Search",
+    noClips: "No matching clipboard item",
+    quicklink: "Pinned",
+    snippet: "Saved snippet",
+    actionFailed: "Couldn’t open or copy this item.",
+    noApprovals: "No agent request is waiting.",
     placeholder: "An app, a file, “images”, a calculation…",
     indexing: "Indexing files…",
     open: "Open ↵",

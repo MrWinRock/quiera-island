@@ -1,12 +1,33 @@
 import { describe, expect, it } from "vitest";
 import { calculate, formatNumber } from "./calc";
 import { launcherSize, normalize, rank, score } from "./search";
-import { agentRequest, asksForSettings, compose, MAX_ROWS } from "./results";
+import { agentRequest, asksForSettings, clipboardQuery, compose, MAX_ROWS } from "./results";
 
 const apps = ["Visual Studio Code", "Spotify", "Steam", "Discord", "Discord Canary", "Paramètres", "Microsoft Edge", "Bloc-notes"].map(
   (name) => ({ key: name, name, icon: "" }),
 );
 const names = (query: string, usage?: Record<string, number>) => rank(apps, query, usage).map((a) => a.name);
+
+it("shows pinned destinations at rest and keeps an explicit clipboard query local", () => {
+  const saved = {
+    quicklinks: [{ name: "Project docs", value: "https://example.test" }],
+    snippets: [{ name: "Signature", value: "Regards" }], clips: [], clipboardEnabled: true,
+  };
+  expect(compose("", apps, [], {}, saved).map((result) => result.kind)).toEqual(["clipboard", "quicklink"]);
+  expect(compose("signature", apps, [], {}, saved)[0]).toMatchObject({ kind: "snippet", name: "Signature" });
+  expect(clipboardQuery("presse-papiers: un texte")).toBe("un texte");
+  expect(compose("clip copied privately", apps, [], {}, saved)).toEqual([]);
+});
+
+it("prioritizes an exact saved name that also matches Quiera settings", () => {
+  const saved = {
+    quicklinks: [{ name: "Quiera test folder", value: "https://example.test" }],
+    snippets: [{ name: "Quiera test snippet", value: "Test text" }],
+    clips: [], clipboardEnabled: true,
+  };
+  expect(compose("quiera test folder", apps, [], {}, saved).slice(0, 2).map((item) => item.kind)).toEqual(["quicklink", "settings"]);
+  expect(compose("quiera test snippet", apps, [], {}, saved)[0].kind).toBe("snippet");
+});
 
 describe("score and rank", () => {
   it("ignores case and accents", () => {

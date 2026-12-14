@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { launchAgent } from "../../ipc/agents";
+import { launchAgent, reviewNextAgent } from "../../ipc/agents";
 import { AgentsIcon } from "../agents/AgentsViews";
-import { closeLauncher, getLauncherApps, launchApp, openFile, searchFiles, type FileHit, type LauncherApp } from "../../ipc/launcher";
+import { closeLauncher, getLauncherApps, launchApp, openFile, openQuicklink, searchFiles, type FileHit, type LauncherApp } from "../../ipc/launcher";
+import { copyItem, copySnippet, searchClipboard, type ClipItem } from "../../ipc/clipboard";
 import { openLink } from "../../ipc/notifications";
 import { openSettings } from "../../ipc/settings";
 import { arrivedLabel } from "../notifications/format";
@@ -10,7 +11,9 @@ import { formatDuration } from "../timer/duration";
 import { primeChime } from "../timer/chime";
 import { startTimer } from "../timer/store";
 import { TimerIcon } from "../timer/TimerViews";
-import { compose, MAX_ROWS, type Result } from "./results";
+import { clipboardQuery, compose, MAX_ROWS, type Result } from "./results";
+import { useSettings } from "../../settings/store";
+import { ClipboardIcon, PinIcon } from "../clipboard/icons";
 import { localeOf, useLang, useT } from "../../i18n";
 import "./launcher.css";
 
@@ -86,6 +89,23 @@ function Row({ result, selected, copied, agentMissing = false }: { result: Resul
   const t = messages.launcher;
   const locale = localeOf(useLang());
   switch (result.kind) {
+    case "review":
+      return <><span className="launch-icon launch-icon--glyph"><AgentsIcon size={18} /></span><span className="launch-title">{messages.workflow.pendingApprovals}</span><span className="launch-hint">{t.open}</span></>;
+    case "clipboard":
+    case "clip":
+    case "quicklink":
+    case "snippet":
+      return (
+        <>
+          <span className="launch-icon launch-icon--glyph">{result.kind === "quicklink" ? <PinIcon size={15} /> : <ClipboardIcon size={18} />}</span>
+          <span className="launch-title">
+            {result.kind === "clipboard" ? t.clipboard : result.kind === "clip" ? result.item.preview : result.name}
+          </span>
+          <span className="launch-hint">
+            {copied ? t.copiedCheck : result.kind === "clipboard" ? t.searchClipboard : result.kind === "quicklink" ? (selected ? t.open : t.quicklink) : (selected ? t.copy : result.kind === "clip" ? t.clipboard : t.snippet)}
+          </span>
+        </>
+      );
     case "app":
       return (
         <>
@@ -182,7 +202,11 @@ export function Launcher({ onRows }: { onRows(rows: number): void }) {
   const [apps, setApps] = useState<LauncherApp[]>([]);
   const [files, setFiles] = useState<{ query: string; hits: FileHit[]; ready: boolean }>({ query: "", hits: [], ready: true });
   const [selected, setSelected] = useState(0);
-  const [copied, setCopied] = useState(false);
+  const [feedback, setFeedback] = useState("");
+  const [copied, setCopied] = useState<string | null>(null);
+  const [clips, setClips] = useState<{ query: string; items: ClipItem[] } | null>(null);
+  const { launcher, clipboard } = useSettings();
+  const clipQuery = clipboardQuery(query);
   // The agent asked for is not installed: its row says so.
   const [missing, setMissing] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -195,7 +219,7 @@ export function Launcher({ onRows }: { onRows(rows: number): void }) {
   // Files, once typing pauses; an answer for an older query is dropped.
   useEffect(() => {
     const q = query.trim();
-    if (q.length < 2) {
+    if (q.length < 2 || clipQuery !== null) {
       setFiles({ query: q, hits: [], ready: true });
       return;
     }
@@ -209,7 +233,21 @@ export function Launcher({ onRows }: { onRows(rows: number): void }) {
       live = false;
       clearTimeout(timer);
     };
-  }, [query]);
+  }, [query, clipQuery]);
+
+  useEffect(() => {
+    if (clipQuery === null || !clipboard.enabled) return;
+    let live = true;
+    const timer = setTimeout(() => {
+      searchClipboard(clipQuery)
+        .then((items) => live && setClips({ query: clipQuery, items }))
+        .catch(ignore);
+    }, FILE_DELAY_MS);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [clipQuery, clipboard.enabled]);
 
   // The window gets the keyboard a moment after the island opens.
   useEffect(() => {
@@ -231,16 +269,47 @@ export function Launcher({ onRows }: { onRows(rows: number): void }) {
   }, []);
 
   const fileHits = files.query === query.trim() ? files.hits : [];
-  const list = useMemo(() => compose(query, apps, fileHits, usage), [query, apps, fileHits, usage]);
-  useEffect(() => onRows(list.length), [list.length, onRows]);
+  const results = compose(query, apps, fileHits, usage, {
+    quicklinks: launcher.quicklinks,
+    snippets: clipboard.snippets,
+    clips: clips && clips.query === clipQuery && clipboard.enabled ? clips.items : [],
+    clipboardEnabled: clipboard.enabled,
+  });
+  const status = feedback || (clipQuery !== null && results.length === 0 && (!clipboard.enabled || clips?.query === clipQuery) ? t.noClips : "");
+  const list = status ? results.slice(0, MAX_ROWS - 1) : results;
+  const selectedIndex = Math.min(selected, Math.max(0, list.length - 1));
+  const rows = list.length + Number(Boolean(status));
+  useEffect(() => onRows(rows), [rows, onRows]);
   useEffect(() => {
     setSelected(0);
-    setCopied(false);
+    setCopied(null);
+    setFeedback("");
   }, [query]);
 
   const run = (result: Result | undefined, reveal: boolean) => {
     if (!result) return;
+    const confirmCopy = () => {
+      setCopied(result.id);
+      setTimeout(() => closeLauncher(true).catch(ignore), 300);
+    };
+    const failed = () => setFeedback(t.actionFailed);
     switch (result.kind) {
+      case "review":
+        reviewNextAgent().then((opened) => { if (!opened) setFeedback(t.noApprovals); }).catch(failed);
+        break;
+      case "clipboard":
+        setQuery("clip ");
+        input.current?.focus();
+        break;
+      case "clip":
+        copyItem(result.item.id).then(confirmCopy).catch(failed);
+        break;
+      case "snippet":
+        copySnippet(result.index).then(confirmCopy).catch(failed);
+        break;
+      case "quicklink":
+        openQuicklink(result.index).catch(failed);
+        break;
       case "app":
         countUse(result.app.key);
         launchApp(result.app.key).catch(ignore);
@@ -257,10 +326,7 @@ export function Launcher({ onRows }: { onRows(rows: number): void }) {
       case "calc":
         navigator.clipboard
           .writeText(String(result.value))
-          .then(() => {
-            setCopied(true);
-            setTimeout(() => closeLauncher(true).catch(ignore), 500);
-          })
+          .then(confirmCopy)
           .catch(ignore);
         break;
       case "settings":
@@ -290,6 +356,12 @@ export function Launcher({ onRows }: { onRows(rows: number): void }) {
           className="launch-input"
           value={query}
           placeholder={t.placeholder}
+          aria-label={t.placeholder}
+          role="combobox"
+          aria-expanded={list.length > 0}
+          aria-controls={list.length > 0 ? "launcher-results" : undefined}
+          aria-activedescendant={list.length > 0 ? `launcher-result-${selectedIndex}` : undefined}
+          aria-autocomplete="list"
           spellCheck={false}
           autoComplete="off"
           onChange={(e) => setQuery(e.target.value)}
@@ -300,37 +372,39 @@ export function Launcher({ onRows }: { onRows(rows: number): void }) {
               else closeLauncher(true).catch(ignore);
             } else if (e.key === "ArrowDown") {
               e.preventDefault();
-              setSelected((s) => Math.min(s + 1, list.length - 1));
+              setSelected(Math.min(selectedIndex + 1, Math.max(0, list.length - 1)));
             } else if (e.key === "ArrowUp") {
               e.preventDefault();
-              setSelected((s) => Math.max(s - 1, 0));
+              setSelected(Math.max(selectedIndex - 1, 0));
             } else if (e.key === "Enter") {
               e.preventDefault();
-              run(list[selected], e.ctrlKey);
+              run(list[selectedIndex], e.ctrlKey);
             }
           }}
         />
         {!files.ready && <span className="launch-indexing">{t.indexing}</span>}
       </div>
       {list.length > 0 && (
-        <div className="launch-list" role="listbox">
+        <div className="launch-list" id="launcher-results" role="listbox" aria-label={t.placeholder}>
           {list.map((result, i) => (
             <div
               key={result.id}
+              id={`launcher-result-${i}`}
               role="option"
-              aria-selected={i === selected}
-              className={`launch-row ${i === selected ? "launch-row--on" : ""}`}
+              aria-selected={i === selectedIndex}
+              className={`launch-row ${i === selectedIndex ? "launch-row--on" : ""}`}
               onPointerEnter={() => setSelected(i)}
               onClick={(e) => {
                 e.stopPropagation();
                 run(result, e.ctrlKey);
               }}
             >
-              <Row result={result} selected={i === selected} copied={copied && result.kind === "calc"} agentMissing={missing === result.id} />
+              <Row result={result} selected={i === selectedIndex} copied={copied === result.id} agentMissing={missing === result.id} />
             </div>
           ))}
         </div>
       )}
+      {status && <div className="launch-row launch-status" role="status">{status}</div>}
     </div>
   );
 }

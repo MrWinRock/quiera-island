@@ -45,6 +45,7 @@ A Dynamic Island for Windows: an island at the top of your screen for music and 
 **Launcher** (<kbd>Alt</kbd>+<kbd>Space</kbd>)
 - Finds apps and files on every drive, by name or by kind ("images", "videos").
 - Computes, starts timers, starts an agent ("claude fix the tests") and searches the web.
+- Type **clip** to search session clipboard history. Add named snippets in Clipboard settings and pin folders or URLs in Launcher settings.
 
 **Windows controls and displays**
 

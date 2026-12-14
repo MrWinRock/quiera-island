@@ -9,7 +9,7 @@ import { connectAgent, getAgentsStatus, startAgentsPhone, stopAgentsPhone, type 
 import type { PhoneLink } from "../ipc/shelf";
 import { islandShortcutHeld, setShortcutRecording } from "../ipc/island";
 import { better, hotkeyLabel, isSingleKey, pressed } from "./hotkey";
-import { getHeldShortcut, getMonitors, SHORTCUTS, type Hotkey, type Monitor, type Settings, type Shortcut } from "../ipc/settings";
+import { getHeldShortcut, getMonitors, SHORTCUTS, type Hotkey, type Monitor, type SavedEntry, type Settings, type Shortcut } from "../ipc/settings";
 import { updateSettings, useSettings } from "./store";
 import { localeOf, useLang, useT } from "../i18n";
 import type { Tab } from "../machine/island-machine";
@@ -633,6 +633,57 @@ function PhonePairing({ disabled }: { disabled: boolean }) {
   );
 }
 
+function SavedEntries({ entries, onChange, snippets = false }: { entries: SavedEntry[]; onChange(entries: SavedEntry[]): void; snippets?: boolean }) {
+  const t = useT().workflow;
+  const [name, setName] = useState("");
+  const [value, setValue] = useState("");
+  const [editing, setEditing] = useState<number | null>(null);
+  const [invalid, setInvalid] = useState(false);
+  const reset = () => {
+    setName("");
+    setValue("");
+    setEditing(null);
+    setInvalid(false);
+  };
+  return (
+    <Group title={snippets ? t.snippets : t.quicklinks}>
+      <Row title={snippets ? t.snippetText : t.destination} description={snippets ? t.snippetsHint : t.quicklinksHint} stacked>
+        <form className="saved-entry-form" onSubmit={(event) => {
+          event.preventDefault();
+          if (!name.trim() || !value.trim()) return;
+          if (!snippets && !/^(https?:\/\/[^\s]+|[a-z]:[\\/].*|\\\\[^\\]+\\.+)$/i.test(value.trim())) {
+            setInvalid(true);
+            return;
+          }
+          const entry = { name: name.trim(), value: snippets ? value : value.trim() };
+          onChange(editing === null ? [...entries, entry] : entries.map((saved, i) => i === editing ? entry : saved));
+          reset();
+        }}>
+          <input className="input" aria-label={t.name} placeholder={t.name} value={name} maxLength={80} required onChange={(e) => setName(e.target.value)} />
+          {snippets ? (
+            <textarea className="input" aria-label={t.snippetText} placeholder={t.snippetText} value={value} maxLength={16384} rows={3} required onChange={(e) => setValue(e.target.value)} />
+          ) : (
+            <input className="input" aria-label={t.destination} placeholder={t.destination} value={value} maxLength={4096} required onChange={(e) => { setValue(e.target.value); setInvalid(false); }} />
+          )}
+          {invalid && <span className="warn" role="alert">{t.invalidTarget}</span>}
+          <div className="saved-entry-actions">
+            <button className="button" type="submit">{editing === null ? t.add : t.save}</button>
+            {editing !== null && <button className="link" type="button" onClick={reset}>{t.cancel}</button>}
+          </div>
+        </form>
+      </Row>
+      {entries.map((entry, i) => (
+        <Row key={i} title={entry.name} description={snippets ? undefined : <span className="saved-destination">{entry.value}</span>}>
+          <div className="saved-entry-actions">
+            <button className="link" onClick={() => { setEditing(i); setName(entry.name); setValue(entry.value); setInvalid(false); }}>{t.edit}</button>
+            <button className="link" onClick={() => { onChange(entries.filter((_, index) => index !== i)); reset(); }}>{t.remove}</button>
+          </div>
+        </Row>
+      ))}
+    </Group>
+  );
+}
+
 function Launcher({ settings, save }: { settings: Settings; save: ReturnType<typeof useSave>["save"] }) {
   const messages = useT();
   const t = messages.settings.launcher;
@@ -675,6 +726,7 @@ function Launcher({ settings, save }: { settings: Settings; save: ReturnType<typ
           <Toggle label={t.indexFiles} on={l.indexFiles} disabled={!l.enabled} onChange={(on) => set({ indexFiles: on })} />
         </Row>
       </Group>
+      <SavedEntries entries={l.quicklinks} onChange={(quicklinks) => set({ quicklinks })} />
     </>
   );
 }
@@ -747,9 +799,10 @@ function Clipboard({ settings, save }: { settings: Settings; save: ReturnType<ty
     <>
       <Group title={t.clipboard}>
         <Row title={t.history} description={t.historyHint}>
-          <Toggle label={t.history} on={settings.clipboard.enabled} onChange={(on) => save((s) => ({ ...s, clipboard: { enabled: on } }))} />
+          <Toggle label={t.history} on={settings.clipboard.enabled} onChange={(on) => save((s) => ({ ...s, clipboard: { ...s.clipboard, enabled: on } }))} />
         </Row>
       </Group>
+      <SavedEntries entries={settings.clipboard.snippets} snippets onChange={(snippets) => save((s) => ({ ...s, clipboard: { ...s.clipboard, snippets } }))} />
       <Group title={t.shelf}>
         <Row title={t.keep} description={t.keepHint}>
           <Toggle label={t.keepLabel} on={settings.shelf.keep} onChange={(on) => save((s) => ({ ...s, shelf: { keep: on } }))} />

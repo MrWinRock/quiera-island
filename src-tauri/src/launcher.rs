@@ -103,7 +103,7 @@ fn open(app: &AppHandle) {
     });
 }
 
-fn close(app: &AppHandle, restore: bool) {
+pub(crate) fn close(app: &AppHandle, restore: bool) {
     if !OPEN.swap(false, Ordering::Relaxed) {
         return;
     }
@@ -252,6 +252,31 @@ pub fn launcher_open(app: AppHandle) {
 #[tauri::command]
 pub fn launcher_close(app: AppHandle, restore: bool) {
     close(&app, restore);
+}
+
+#[tauri::command]
+pub fn launcher_open_quicklink(app: AppHandle, index: usize) -> Result<(), String> {
+    let settings = crate::settings::get();
+    let target = settings
+        .launcher
+        .quicklinks
+        .get(index)
+        .ok_or("no such quicklink")?
+        .value
+        .trim();
+    let opener = app.opener();
+    if crate::notifications::is_openable(target) {
+        opener.open_url(target, None::<&str>)
+    } else {
+        let path = std::path::Path::new(target);
+        if !path.is_absolute() || !path.is_dir() {
+            return Err("use an absolute path to an existing folder or a web link".into());
+        }
+        opener.open_path(target, None::<&str>)
+    }
+    .map_err(|error| error.to_string())?;
+    close(&app, false);
+    Ok(())
 }
 
 /// Serves an app's icon (`/<key>`), read from the shell once per app.

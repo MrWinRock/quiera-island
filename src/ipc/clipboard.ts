@@ -18,6 +18,8 @@ export interface ClipItem {
 
 export const getClipboard = () => invoke<ClipItem[]>("clipboard_items");
 export const copyItem = (id: number) => invoke<void>("clipboard_copy", { id });
+export const searchClipboard = (query: string) => invoke<ClipItem[]>("clipboard_search", { query });
+export const copySnippet = (index: number) => invoke<void>("clipboard_copy_snippet", { index });
 export const pinItem = (id: number, pinned: boolean) => invoke<void>("clipboard_pin", { id, pinned });
 export const removeClip = (id: number) => invoke<void>("clipboard_remove", { id });
 /** Empties the history, except what is pinned. */
