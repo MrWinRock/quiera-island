@@ -36,6 +36,7 @@ use crate::settings::{Hotkey, Shortcut};
 /// The shortcuts' ids on their thread.
 const LAUNCHER_KEY: i32 = 1;
 const ISLAND_KEY: i32 = 2;
+const AGENT_REVIEW_KEY: i32 = 3;
 const MICROPHONE_KEY: i32 = 4;
 
 /// What the island's shortcut does.
@@ -114,6 +115,11 @@ pub fn start_launcher_hotkey(handler: impl Fn() + Send + 'static) {
                 while GetMessageW(&mut msg, None, 0, 0).as_bool() {
                     match msg.message {
                         WM_HOTKEY if msg.wParam.0 == ISLAND_KEY as usize => fire_island(),
+                        WM_HOTKEY if msg.wParam.0 == AGENT_REVIEW_KEY as usize => {
+                            if let Some(app) = WORKFLOW_APP.get() {
+                                crate::agents::review_next(app);
+                            }
+                        }
                         WM_HOTKEY if msg.wParam.0 == MICROPHONE_KEY as usize => {
                             if let Some(app) = WORKFLOW_APP.get().cloned() {
                                 tauri::async_runtime::spawn_blocking(move || {
@@ -153,7 +159,11 @@ pub fn start_launcher_hotkey(handler: impl Fn() + Send + 'static) {
 pub(crate) fn start_workflow_hotkeys(app: &tauri::AppHandle) {
     let _ = WORKFLOW_APP.set(app.clone());
     let ctrl_alt = HOT_KEY_MODIFIERS(MOD_CONTROL.0 | MOD_ALT.0);
-    for (id, keys) in [(MICROPHONE_KEY, (ctrl_alt, u32::from(b'M')))] {
+    let review = HOT_KEY_MODIFIERS(ctrl_alt.0 | MOD_SHIFT.0);
+    for (id, keys) in [
+        (AGENT_REVIEW_KEY, (review, u32::from(b'A'))),
+        (MICROPHONE_KEY, (ctrl_alt, u32::from(b'M'))),
+    ] {
         if !request(Change::Keys(id, Some(keys))) {
             log::warn!("could not register workflow shortcut {id}");
         }

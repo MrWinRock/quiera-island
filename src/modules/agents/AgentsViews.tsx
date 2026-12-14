@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   agentKeyboard,
   connectAgent,
@@ -19,7 +19,7 @@ import { openSettings } from "../../ipc/settings";
 import type { Size } from "../../island/geometry";
 import { localeOf, useLang, useT, type Lang } from "../../i18n";
 import { updateSettings, useSettings } from "../../settings/store";
-import { RING_IN_PILL_FROM, describe, fullest, minutesSince, needsYou, requestLine, span, stepKind, stepText, usageTone } from "./format";
+import { RING_IN_PILL_FROM, describe, fullest, groupProjects, minutesSince, needsYou, requestDetail, requestLine, span, stepKind, stepText, usageTone } from "./format";
 import { useAgentsNow } from "./store";
 import "./agents.css";
 
@@ -343,7 +343,16 @@ function HoldButton({ label, onDone }: { label: string; onDone(): void }) {
   const timer = useRef<number | undefined>(undefined);
   const stop = () => {
     clearTimeout(timer.current);
+    timer.current = undefined;
     setHolding(false);
+  };
+  const start = () => {
+    if (timer.current !== undefined) return;
+    setHolding(true);
+    timer.current = window.setTimeout(() => {
+      stop();
+      onDone();
+    }, HOLD_MS);
   };
   useEffect(() => () => clearTimeout(timer.current), []);
   return (
@@ -353,14 +362,18 @@ function HoldButton({ label, onDone }: { label: string; onDone(): void }) {
       onClick={(e) => e.stopPropagation()}
       onPointerDown={(e) => {
         e.stopPropagation();
-        setHolding(true);
-        timer.current = window.setTimeout(() => {
-          setHolding(false);
-          onDone();
-        }, HOLD_MS);
+        if (e.button === 0) start();
       }}
       onPointerUp={stop}
       onPointerLeave={stop}
+      onPointerCancel={stop}
+      onBlur={stop}
+      onKeyDown={(e) => {
+        if (e.key !== " " && e.key !== "Enter") return;
+        e.preventDefault();
+        if (!e.repeat) start();
+      }}
+      onKeyUp={(e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); stop(); } }}
     >
       <span className="agent-hold-fill" aria-hidden="true" />
       <span className="agent-hold-label">{label}</span>
@@ -399,35 +412,42 @@ function Answers({ session }: { session: AgentSession }) {
 }
 
 /** Who asks: the spark, the agent and its project, and what it wants. */
-function RequestHead({ session, aside, danger = false }: { session: AgentSession; aside: string; danger?: boolean }) {
-  const t = useT().agents;
+function RequestHead({ session, aside, danger = false, onBack }: { session: AgentSession; aside: string; danger?: boolean; onBack?: () => void }) {
+  const messages = useT();
+  const t = messages.agents;
   return (
     <div className="agent-request-head">
       <span className="agent-icon">
         <AgentsIcon size={15} />
       </span>
       <span className="agent-request-who">
-        {t.name(session.agent)} · {session.project}
+        {t.name(session.agent)} · {session.project}{session.worktree && ` / ${session.worktree}`}
       </span>
       <span className={`agent-request-verb ${danger ? "agent-request-verb--danger" : ""}`}>{aside}</span>
+      {onBack && <button className="agent-review-back" onClick={press(onBack)} aria-label={messages.workflow.backToAgents} title={messages.workflow.backToAgents}>
+        <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true"><path d="m9.5 4-4 4 4 4" /></svg>
+      </button>}
     </div>
   );
 }
 
 /** A permission asked while its user was away: what (the command, the change, the plan), and the answers. */
-export function AgentsRequest({ session }: { session: AgentSession }) {
+export function AgentsRequest({ session, onBack }: { session: AgentSession; onBack?: () => void }) {
   const t = useT().agents;
   const request = session.request;
   if (!request) return null;
   const line = requestLine(request, t.request);
   const plan = request.tool === "ExitPlanMode" && request.detail;
+  const longDetail = !request.diff && !plan && requestDetail(request);
   return (
     <div className={`agent-request ${request.danger ? "agent--danger" : "agent--waiting"}`}>
-      <RequestHead session={session} aside={request.danger ? `${t.danger} · ${line.verb}` : line.verb} danger={request.danger} />
+      <RequestHead session={session} aside={request.danger ? `${t.danger} · ${line.verb}` : line.verb} danger={request.danger} onBack={onBack} />
       {plan ? (
         <div className="agent-request-plan" onClick={(e) => e.stopPropagation()}>
           {request.detail}
         </div>
+      ) : longDetail ? (
+        <pre className="agent-request-plan agent-command-detail" tabIndex={0} onClick={(event) => event.stopPropagation()}>{longDetail}</pre>
       ) : (
         (line.what || line.size) && (
           <div className="agent-request-what" title={line.what ?? undefined}>
@@ -456,7 +476,7 @@ export function AgentsRequest({ session }: { session: AgentSession }) {
  * it allows), or a typed answer; then the answers go back to Claude as if
  * given in the terminal.
  */
-export function AgentsQuestion({ session }: { session: AgentSession }) {
+export function AgentsQuestion({ session, onBack }: { session: AgentSession; onBack?: () => void }) {
   const t = useT().agents;
   const request = session.request;
   const questions = request?.questions ?? [];
@@ -501,6 +521,7 @@ export function AgentsQuestion({ session }: { session: AgentSession }) {
     <div className="agent-request agent-question agent--waiting">
       <RequestHead
         session={session}
+        onBack={onBack}
         aside={questions.length > 1 ? t.question(at + 1, questions.length) : question.multiSelect ? t.several : (question.header ?? t.asks)}
       />
       <div className="agent-question-text">{question.question}</div>
@@ -670,15 +691,20 @@ export function AgentsPanel({
   usage: readonly AgentUsage[];
   onFocus(id: string): void;
   /** A permission or a question waits: show its card (the island closes on it). */
-  onShow(): void;
+  onShow(id: string): void;
 }) {
-  const t = useT().agents;
+  const messages = useT();
+  const t = messages.agents;
+  const workflow = messages.workflow;
   const lang = useLang();
   const now = useAgentsNow();
   const settings = useSettings();
   const alertOn = settings.agents.usageAlert;
   const [refreshing, setRefreshing] = useState(false);
   const [servicesOpen, setServicesOpen] = useState(false);
+  const waiting = rows.filter(needsYou);
+  const projects = groupProjects(rows.filter((session) => !needsYou(session)));
+  const groups = waiting.length ? [waiting, ...projects] : projects;
 
   const latestUpdated = usage.reduce((acc, u) => Math.max(acc, u.updated || 0), 0);
   const orderedUsage = [...usage].sort((a, b) => {
@@ -766,7 +792,14 @@ export function AgentsPanel({
                   <span />
                 </div>
               )}
-              {rows.map((s) => {
+              {groups.map((group) => (
+                  <Fragment key={group === waiting ? "approval-queue" : `project:${group[0].projectKey || group[0].project}`}>
+                    {group === waiting || projects.length > 1 ? (
+                      <h3 className="agent-project-heading" title={group === waiting ? workflow.reviewShortcut : group[0].projectKey}>
+                        {group === waiting ? workflow.pendingApprovals : group[0].project}
+                      </h3>
+                    ) : null}
+                    {group.map((s) => {
                 const open = s.id === focusId;
                 return (
                   <div key={s.id} className={`agent-session ${open ? "agent-session--open" : ""}`} onPointerEnter={() => onFocus(s.id)}>
@@ -774,13 +807,13 @@ export function AgentsPanel({
                       <span className="agent-dot" />
                       <span className="agent-text">
                         <span className="agent-title">
-                          {s.project}
+                          {s.project}{s.worktree && ` / ${s.worktree}`}
                           <span className="agent-name">{t.name(s.agent)}</span>
                         </span>
                         <span className="agent-sub">{s.request ? requestSummary(s, t) : describe(s, t)}</span>
                       </span>
                       {s.request ? (
-                        <button className="agent-button agent-button--main agent-button--small" onClick={press(onShow)}>
+                        <button className="agent-button agent-button--main agent-button--small" onClick={press(() => onShow(s.id))}>
                           {t.show}
                         </button>
                       ) : (
@@ -804,7 +837,9 @@ export function AgentsPanel({
                     )}
                   </div>
                 );
-              })}
+                    })}
+                  </Fragment>
+              ))}
             </div>
           )}
         </>

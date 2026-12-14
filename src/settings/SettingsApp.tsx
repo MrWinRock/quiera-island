@@ -5,7 +5,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { openLink } from "../ipc/notifications";
 import { checkForUpdates, getUpdateStatus, installUpdate, onUpdateStatus, type UpdateStatus } from "../ipc/updates";
 import { checkCalendarLink } from "../ipc/calendar";
-import { connectAgent, getAgentsStatus, startAgentsPhone, stopAgentsPhone, type AgentsStatus, type HookStatus } from "../ipc/agents";
+import { connectAgent, getAgentsStatus, startAgentsPhone, stopAgentsPhone, type AgentsStatus, type ConnectedAgent, type HookStatus } from "../ipc/agents";
 import type { PhoneLink } from "../ipc/shelf";
 import { islandShortcutHeld, setShortcutRecording } from "../ipc/island";
 import { better, hotkeyLabel, isSingleKey, pressed } from "./hotkey";
@@ -484,7 +484,9 @@ function Calendar({ settings, save }: { settings: Settings; save: ReturnType<typ
 
 /** AI agents: hooking Quiera into Claude Code, or out; answering from the island. */
 function Agents({ settings, save }: { settings: Settings; save: ReturnType<typeof useSave>["save"] }) {
-  const t = useT().settings.agents;
+  const messages = useT();
+  const t = messages.settings.agents;
+  const w = messages.workflow;
   const [status, setStatus] = useState<AgentsStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -494,7 +496,8 @@ function Agents({ settings, save }: { settings: Settings; save: ReturnType<typeo
   const claude = status?.claude;
   const codex = status?.codex;
   const antigravity = status?.antigravity;
-  const change = (agent: "claude" | "codex" | "antigravity", on: boolean) => {
+  const opencode = status?.opencode;
+  const change = (agent: ConnectedAgent, on: boolean) => {
     setBusy(true);
     setError(null);
     // Chosen here: the island no longer needs to offer it.
@@ -508,7 +511,8 @@ function Agents({ settings, save }: { settings: Settings; save: ReturnType<typeo
   const claudeNote = claude === "missing" ? t.missing : claude === "unreadable" ? t.unreadable : claude === "on" ? t.restart : null;
   const codexNote = codex === "missing" ? t.codexMissing : codex === "unreadable" ? t.unreadable : null;
   const antigravityNote = antigravity === "missing" ? t.antigravityMissing : antigravity === "unreadable" ? t.unreadable : null;
-  const any = claude === "on" || codex === "on" || antigravity === "on";
+  const phoneAvailable = claude === "on" || codex === "on" || antigravity === "on";
+  const any = phoneAvailable || opencode === "on";
   return (
     <>
       <Group>
@@ -548,6 +552,11 @@ function Agents({ settings, save }: { settings: Settings; save: ReturnType<typeo
         >
           <Toggle on={antigravity === "on"} onChange={(on) => change("antigravity", on)} label={t.antigravity} disabled={busy || unusable(antigravity)} />
         </Row>
+        <Row title="OpenCode" description={
+          <>{w.opencodeHint}{unusable(opencode) && opencode && <span className="agents-note">{opencode === "missing" ? w.opencodeMissing : t.unreadable}</span>}</>
+        } disabled={unusable(opencode)}>
+          <Toggle on={opencode === "on"} onChange={(on) => change("opencode", on)} label="OpenCode" disabled={busy || unusable(opencode)} />
+        </Row>
         {error && <div className="agents-note agents-note--error agents-error">{t.failed(error)}</div>}
       </Group>
       <Group>
@@ -567,13 +576,14 @@ function Agents({ settings, save }: { settings: Settings; save: ReturnType<typeo
         </Row>
       </Group>
       <Group>
-        <Row title={t.phone} description={t.phoneHint} stacked disabled={!any}>
-          <PhonePairing disabled={!any} />
+        <Row title={t.phone} description={t.phoneHint} stacked disabled={!phoneAvailable}>
+          <PhonePairing disabled={!phoneAvailable} />
         </Row>
       </Group>
       <Group>
         <div className="cal-help">
           <p>{t.open}</p>
+          <p>{w.reviewShortcut}</p>
           <p>{t.launchHow}</p>
           <p>{t.privacy}</p>
         </div>

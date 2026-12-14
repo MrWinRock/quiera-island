@@ -83,6 +83,8 @@ export interface AgentSession {
   agent: string;
   /** The project's folder name. */
   project: string;
+  projectKey?: string;
+  worktree?: string | null;
   state: AgentState;
   /** The tool it last used: "Edit", "Bash"… */
   tool: string | null;
@@ -103,17 +105,19 @@ export interface AgentSession {
 
 /** Mirrors `Status` in `src-tauri/src/agents.rs`. */
 export type HookStatus = "on" | "off" | "missing" | "unreadable";
+export type ConnectedAgent = "claude" | "codex" | "antigravity" | "opencode";
 
 export interface AgentsStatus {
   claude: HookStatus;
   codex: HookStatus;
   antigravity: HookStatus;
+  opencode: HookStatus;
 }
 
 export const getAgentSessions = () => invoke<AgentSession[]>("agents_sessions");
 export const getAgentsStatus = () => invoke<AgentsStatus>("agents_status");
 export const connectClaude = (on: boolean) => invoke<AgentsStatus>("agents_connect", { on, agent: "claude" });
-export const connectAgent = (agent: "claude" | "codex" | "antigravity", on: boolean) => invoke<AgentsStatus>("agents_connect", { on, agent });
+export const connectAgent = (agent: ConnectedAgent, on: boolean) => invoke<AgentsStatus>("agents_connect", { on, agent });
 /** Starts an agent on a task, in a new terminal. */
 export const launchAgent = (agent: "claude" | "codex", task: string) => invoke<void>("agents_launch", { agent, task });
 /** A sound for an agent's news (the backend checks the setting and Do Not Disturb). */
@@ -135,6 +139,7 @@ export const decideAgent = (id: number, decision: AgentDecision, picked?: AgentP
 /** Opens what a session's step worked on: its file, its page, its search. */
 export const openAgentStep = (session: string, index: number) => invoke<void>("agents_open", { session, index });
 export const focusAgent = (id: string) => invoke<boolean>("agents_focus", { id });
+export const reviewNextAgent = () => invoke<boolean>("agents_review_next");
 
 /** Claude Code has started and Quiera does not listen to it yet. */
 export function onAgentsOffer(callback: () => void): Promise<UnlistenFn> {

@@ -36,10 +36,11 @@ A Dynamic Island for Windows: an island at the top of your screen for music and 
 - **Controls**: Wi-Fi, Bluetooth, audio output, master and per-app volume.
 - **Performance**: view CPU, memory, GPU and network activity over the last minute, inspect the three busiest CPU or memory processes, or open Windows Task Manager. Pin one reading beside the idle clock. GPU readings depend on driver support.
 
-**AI agents** (Claude Code, Codex)
+**AI agents** (Claude Code, Codex, Antigravity, OpenCode)
 - See what each agent is doing, when it waits for you and when it's done, with a sound if you want.
 - Allow or deny its requests from the island, with the exact command or the changed code; answer its questions and approve its plans. Risky commands need a long press.
 - Its 5-hour and weekly usage in a ring; answers from your phone over Wi-Fi; one click back to its terminal or VS Code. Details in [docs/agents.md](docs/agents.md).
+- Sessions are grouped by repository and worktree. Press **Ctrl+Alt+Shift+A** to review the oldest pending request. Enable OpenCode in Settings → AI agents and restart OpenCode.
 
 **Launcher** (<kbd>Alt</kbd>+<kbd>Space</kbd>)
 - Finds apps and files on every drive, by name or by kind ("images", "videos").

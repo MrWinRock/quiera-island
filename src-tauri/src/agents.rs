@@ -16,6 +16,7 @@
 
 use std::collections::HashMap;
 use std::io::{Read, Write};
+mod opencode;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Sender};
@@ -545,7 +546,9 @@ pub fn run_hook(source: &str) {
         .get("hookEventName")
         .and_then(Value::as_str)
         .unwrap_or("");
-    let answer = if source == "antigravity" {
+    let answer = if source == "opencode" {
+        reply
+    } else if source == "antigravity" {
         antigravity_hook_output(raw_event, reply.as_deref(), asks)
     } else {
         reply.and_then(|r| claude_output(&r, &event, source))
@@ -1100,6 +1103,9 @@ fn extract_antigravity(source: &str, event: &Value) -> Option<Message> {
 
 /// The few fields of a Claude Code, Codex, or Antigravity hook event the island shows.
 pub fn extract(source: &str, event: &Value) -> Option<Message> {
+    if source == "opencode" {
+        return opencode::extract(event);
+    }
     if source == "antigravity" || event.get("hookEventName").is_some() {
         return extract_antigravity(source, event);
     }
@@ -1271,6 +1277,8 @@ pub struct Session {
     pub agent: String,
     /// The project's folder name.
     pub project: String,
+    pub project_key: String,
+    pub worktree: Option<String>,
     pub state: State,
     pub tool: Option<String>,
     pub target: Option<String>,
@@ -1278,6 +1286,8 @@ pub struct Session {
     pub since: u64,
     /// A permission waiting for an answer on the island.
     pub request: Option<Request>,
+    #[serde(skip)]
+    requests: Vec<Request>,
     /// Whether a click can bring its window back.
     pub can_focus: bool,
     /// Its latest steps, newest first.
@@ -1307,6 +1317,71 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
+fn read_git_pointer(path: &Path) -> Option<String> {
+    if !path.is_file() {
+        return None;
+    }
+    let mut contents = String::new();
+    std::fs::File::open(path)
+        .ok()?
+        .take(4096)
+        .read_to_string(&mut contents)
+        .ok()?;
+    let line = contents.lines().next()?.trim();
+    (!line.is_empty()).then(|| line.to_owned())
+}
+
+/// A checkout and any linked worktrees share the repository's common Git directory.
+fn project_of(cwd: &str) -> (String, String, Option<String>) {
+    let folder = Path::new(cwd);
+    if folder.is_absolute() {
+        for tree in folder.ancestors() {
+            let git = tree.join(".git");
+            if git.is_dir() {
+                let key = git
+                    .canonicalize()
+                    .unwrap_or(git)
+                    .to_string_lossy()
+                    .into_owned();
+                return (file_name(&tree.to_string_lossy()), key, None);
+            }
+            let Some(pointer) = read_git_pointer(&git) else {
+                continue;
+            };
+            let Some(pointer) = pointer.strip_prefix("gitdir:") else {
+                continue;
+            };
+            let worktree = tree.join(pointer.trim());
+            let Some(common) = read_git_pointer(&worktree.join("commondir")) else {
+                continue;
+            };
+            let Ok(common) = worktree.join(common).canonicalize() else {
+                continue;
+            };
+            let repo = if common.file_name().is_some_and(|name| name == ".git") {
+                common.parent().unwrap_or(&common)
+            } else {
+                &common
+            };
+            return (
+                file_name(&repo.to_string_lossy()),
+                common.to_string_lossy().into_owned(),
+                Some(file_name(&tree.to_string_lossy())),
+            );
+        }
+    }
+    let name = file_name(cwd);
+    (
+        if name.is_empty() {
+            cwd.to_owned()
+        } else {
+            name
+        },
+        cwd.to_owned(),
+        None,
+    )
+}
+
 /// Applies one message; true when the list changed.
 pub fn apply(sessions: &mut Vec<Session>, message: Message, now: u64) -> bool {
     let at = sessions.iter().position(|s| s.id == message.session);
@@ -1321,20 +1396,19 @@ pub fn apply(sessions: &mut Vec<Session>, message: Message, now: u64) -> bool {
             {
                 sessions.remove(oldest);
             }
-            let project = file_name(&message.cwd);
+            let (project, project_key, worktree) = project_of(&message.cwd);
             sessions.push(Session {
                 id: message.session.clone(),
                 agent: message.source.clone(),
-                project: if project.is_empty() {
-                    message.cwd.clone()
-                } else {
-                    project
-                },
+                project,
+                project_key,
+                worktree,
                 state: State::Ready,
                 tool: None,
                 target: None,
                 since: now,
                 request: None,
+                requests: Vec::new(),
                 can_focus: false,
                 recent: Vec::new(),
                 created: now,
@@ -1349,6 +1423,10 @@ pub fn apply(sessions: &mut Vec<Session>, message: Message, now: u64) -> bool {
     };
     let before = sessions[index].clone();
     let session = &mut sessions[index];
+    if !message.cwd.is_empty() && session.cwd != message.cwd {
+        (session.project, session.project_key, session.worktree) = project_of(&message.cwd);
+        session.cwd.clone_from(&message.cwd);
+    }
     session.updated = now;
     if message.window.is_some() {
         session.window = message.window;
@@ -1450,17 +1528,22 @@ pub fn apply(sessions: &mut Vec<Session>, message: Message, now: u64) -> bool {
                 session.state = State::Waiting;
             }
         }
+        "PermissionResolved" if session.request.is_none() && session.state == State::Waiting => {
+            session.state = State::Working;
+        }
         "Stop" => {
             session.state = State::Done;
             session.since = now;
             session.tool_running = false;
             session.request = None;
+            session.requests.clear();
         }
         "StopFailure" => {
             session.state = State::Failed;
             session.since = now;
             session.tool_running = false;
             session.request = None;
+            session.requests.clear();
         }
         _ => {}
     }
@@ -1939,7 +2022,11 @@ fn ask(app: &AppHandle, message: Message, alive: &dyn Fn() -> bool) -> Option<St
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .insert(id, send);
-    set_request(&session_id, Some(request));
+    if let Some(session) = sessions().iter_mut().find(|s| s.id == session_id) {
+        session.requests.push(request);
+        session.requests.sort_by_key(|request| request.id);
+        session.request = session.requests.first().cloned();
+    }
     publish(app);
 
     let started = Instant::now();
@@ -1971,8 +2058,19 @@ fn ask(app: &AppHandle, message: Message, alive: &dyn Fn() -> bool) -> Option<St
     {
         let mut list = sessions();
         if let Some(s) = list.iter_mut().find(|s| s.id == session_id) {
-            s.request = None;
-            if decision != Decision::Terminal {
+            let was_current = s.request.as_ref().is_some_and(|r| r.id == id);
+            s.requests.retain(|r| r.id != id);
+            s.request = s.requests.first().cloned();
+            if let Some(request) = &s.request {
+                s.state = if request.questions.is_some() {
+                    State::Question
+                } else {
+                    State::Waiting
+                };
+            } else if was_current
+                && (decision != Decision::Terminal
+                    || (source == "opencode" && why == "the agent stopped waiting"))
+            {
                 s.state = State::Working;
             }
         }
@@ -1982,12 +2080,6 @@ fn ask(app: &AppHandle, message: Message, alive: &dyn Fn() -> bool) -> Option<St
         return Some(json!({ "behavior": "terminal" }).to_string());
     }
     reply_json(&answer)
-}
-
-fn set_request(session: &str, request: Option<Request>) {
-    if let Some(s) = sessions().iter_mut().find(|s| s.id == session) {
-        s.request = request;
-    }
 }
 
 /// The island's answer to a permission, or to a question (`picked`: one
@@ -2033,7 +2125,7 @@ pub fn agents_decide(
     let sent = PENDING
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .get(&id)
+        .remove(&id)
         .is_some_and(|send| {
             send.send(Answer {
                 decision,
@@ -2084,6 +2176,34 @@ pub fn agents_focus(id: String) -> bool {
         .find(|s| s.id == id)
         .and_then(|s| s.window);
     window.is_some_and(|w| crate::platform::focus_window(w as isize))
+}
+
+pub(crate) fn review_next(app: &AppHandle) -> bool {
+    let id = sessions()
+        .iter()
+        .filter_map(|session| {
+            session
+                .request
+                .as_ref()
+                .map(|request| (request.id, session.id.clone()))
+        })
+        .min_by_key(|(order, _)| *order)
+        .map(|(_, id)| id);
+    let Some(id) = id else { return false };
+    let Some(window) = app.get_webview_window(crate::island::LABEL) else {
+        return false;
+    };
+    crate::launcher::close(app, false);
+    crate::platform::raise_island();
+    if !crate::platform::island_has_focus() {
+        crate::platform::focus_island(&window);
+    }
+    window.emit("agents://review", id).is_ok()
+}
+
+#[tauri::command]
+pub fn agents_review_next(app: AppHandle) -> bool {
+    review_next(&app)
 }
 
 /// Development aid: an answer sent through the pipe, as a test would click.
@@ -2778,6 +2898,7 @@ pub struct Status {
     pub claude: &'static str,
     pub codex: &'static str,
     pub antigravity: &'static str,
+    pub opencode: &'static str,
 }
 
 #[tauri::command]
@@ -2786,6 +2907,7 @@ pub fn agents_status(app: AppHandle) -> Status {
         claude: claude_status(&app),
         codex: codex_status(&app),
         antigravity: antigravity_status(&app),
+        opencode: opencode::status(&app),
     }
 }
 
@@ -2795,6 +2917,7 @@ pub fn agents_connect(app: AppHandle, on: bool, agent: Option<String>) -> Result
     let exe = current_exe().ok_or("missing")?;
     let agent = agent.unwrap_or_else(|| "claude".into());
     let done = match agent.as_str() {
+        "opencode" => opencode::connect(&app, &exe, on),
         "codex" => {
             let path = codex_hooks_path(&app).ok_or("missing")?;
             write_config(&path, |c| if on { codex_hook(c, &exe) } else { unhook(c) })
@@ -2852,10 +2975,12 @@ pub fn agents_sound(kind: String) {
 #[tauri::command]
 pub fn agents_keyboard(app: AppHandle, take: bool) {
     if take {
-        if let Some(island) = app.get_webview_window(crate::island::LABEL) {
+        if !crate::platform::island_has_focus()
+            && let Some(island) = app.get_webview_window(crate::island::LABEL)
+        {
             crate::platform::focus_island(&island);
         }
-    } else {
+    } else if crate::platform::island_has_focus() {
         crate::platform::restore_focus();
     }
 }
@@ -2873,6 +2998,11 @@ fn find_agent(agent: &str, home: Option<&Path>) -> Option<PathBuf> {
     }
     if let Some(appdata) = std::env::var_os("APPDATA") {
         dirs.push(PathBuf::from(appdata).join("npm"));
+    }
+    if agent == "opencode"
+        && let Some(home) = home
+    {
+        dirs.push(home.join(".bun").join("bin"));
     }
     names
         .iter()

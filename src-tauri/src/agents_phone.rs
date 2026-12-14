@@ -74,6 +74,7 @@ pub struct PhoneRequest {
 pub fn waiting() -> Vec<PhoneRequest> {
     agents::agents_sessions()
         .into_iter()
+        .filter(|session| session.agent != "opencode")
         .filter_map(|s| {
             let r = s.request?;
             let on_pc =

@@ -169,6 +169,7 @@ pub fn run() {
             agents::agents_quiet,
             agents::agents_sound,
             agents::agents_keyboard,
+            agents::agents_review_next,
             agents::agents_launch,
             agents_phone::agents_phone_start,
             agents_phone::agents_phone_stop,

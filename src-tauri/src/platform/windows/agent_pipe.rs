@@ -61,6 +61,16 @@ fn user_sid() -> Option<String> {
 
 /// One pipe per user: two people signed in on the same PC each have theirs.
 fn pipe_name(sid: &str) -> String {
+    // A development instance can exercise its hooks alongside the installed app.
+    #[cfg(debug_assertions)]
+    if let Ok(scope) = std::env::var("QUIERA_DEV_PIPE_SCOPE")
+        && (1..=32).contains(&scope.len())
+        && scope
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || c == b'-')
+    {
+        return format!(r"\\.\pipe\quiera-agents-{sid}-dev-{scope}");
+    }
     format!(r"\\.\pipe\quiera-agents-{sid}")
 }
 

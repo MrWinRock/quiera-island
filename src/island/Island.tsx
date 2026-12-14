@@ -62,10 +62,10 @@ import {
   AgentsQuestion,
   AgentsRequest,
 } from "../modules/agents/AgentsViews";
-import { PLAN_CARD_SIZE, agentNews, agentsLayout, diffCardSize, leadSession, needsYou, questionCardSize } from "../modules/agents/format";
+import { PLAN_CARD_SIZE, agentNews, agentsLayout, diffCardSize, leadSession, needsYou, questionCardSize, requestDetail } from "../modules/agents/format";
 import { startAgents, useAgentSessions, useAgentsUsage } from "../modules/agents/store";
 import { listen } from "@tauri-apps/api/event";
-import { agentSound, connectClaude, onAgentsOffer, type AgentSession, type AgentUsage } from "../ipc/agents";
+import { agentKeyboard, agentSound, connectClaude, onAgentsOffer, type AgentSession, type AgentUsage } from "../ipc/agents";
 import { updateSettings } from "../settings/store";
 import { BIRTH_IMPACT_MS, DURATIONS, REGION_HOLD_MS } from "./springs";
 import "./island.css";
@@ -105,7 +105,8 @@ interface AgentsView {
   /** Each AI's usage limits. */
   usage: readonly AgentUsage[];
   onFocus(id: string): void;
-  onShow(): void;
+  onShow(id: string): void;
+  onBack?: () => void;
   offer: { state: "ask" | "done" | "failed"; onConnect(): void; onLater(): void } | null;
 }
 
@@ -115,6 +116,7 @@ function requestSize(session: AgentSession): Size {
   if (request.questions) return questionCardSize(request.questions);
   if (request.tool === "ExitPlanMode" && request.detail) return PLAN_CARD_SIZE;
   if (request.diff) return diffCardSize(request.diff);
+  if (requestDetail(request)) return [500, 194, 28];
   return AGENTS_REQUEST_SIZE;
 }
 
@@ -161,7 +163,7 @@ function viewFor(
         // A permission asked: the question itself, not just the pill.
         if (session.request) {
           const key = `activity:agents-request:${session.request.id}`;
-          return { key, content: session.request.questions ? <AgentsQuestion session={session} /> : <AgentsRequest session={session} /> };
+          return { key, content: session.request.questions ? <AgentsQuestion session={session} onBack={agents.onBack} /> : <AgentsRequest session={session} onBack={agents.onBack} /> };
         }
         const usage = agents.usage.find((u) => u.agent === session.agent);
         return { key: "activity:agents", content: <AgentsActivity session={session} more={more} usage={usage} /> };
@@ -393,7 +395,11 @@ export function Island() {
   // wait, is announced by a peek.
   useEffect(() => startAgents(), []);
   const agentSessions = useAgentSessions();
-  const agentLead = leadSession(agentSessions);
+  const [review, setReview] = useState<{ id: string; keyboard: boolean } | null>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const reviewed = review ? agentSessions.find((session) => session.id === review.id && session.request) : undefined;
+  const reviewWithKeyboard = review?.keyboard === true;
+  const agentLead = reviewed ? { session: reviewed, more: 0 } : leadSession(agentSessions);
   const agentActive = agentLead !== null;
   const agentWaiting = agentLead ? needsYou(agentLead.session) : false;
   useEffect(() => {
@@ -403,7 +409,51 @@ export function Island() {
     }
     dispatch({ type: "activity.set", activity: { id: AGENTS_ACTIVITY, priority: agentWaiting ? AGENTS_WAITING_PRIORITY : AGENTS_WORKING_PRIORITY } });
   }, [agentActive, agentWaiting]);
-  const agentsShown = agentActive && currentActivity?.id === AGENTS_ACTIVITY;
+  const agentsShown = agentActive && (Boolean(reviewed) || currentActivity?.id === AGENTS_ACTIVITY);
+  useEffect(() => {
+    let live = true;
+    let unlisten: (() => void) | undefined;
+    listen<string>("agents://review", (event) => {
+      dispatch({ type: "launcher.close" });
+      setReview({ id: event.payload, keyboard: true });
+    }).then((stop) => { if (live) unlisten = stop; else stop(); }).catch(() => {});
+    return () => { live = false; unlisten?.(); };
+  }, []);
+  useEffect(() => {
+    if (!review || reviewed) return;
+    const timer = setTimeout(() => setReview(null), 150);
+    return () => clearTimeout(timer);
+  }, [review, reviewed]);
+  useEffect(() => {
+    if (!reviewWithKeyboard) return;
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented) setReview(null);
+    };
+    window.addEventListener("keydown", escape);
+    return () => {
+      window.removeEventListener("keydown", escape);
+      agentKeyboard(false).catch(() => {});
+    };
+  }, [reviewWithKeyboard]);
+  const reviewedId = reviewed?.request?.id;
+  useEffect(() => {
+    if (reviewedId === undefined || !reviewWithKeyboard) return;
+    // Windows may give WebView2 the keyboard after the request is rendered.
+    const focus = () => {
+      const card = stageRef.current?.querySelector<HTMLElement>(`[data-agent-review="${reviewedId}"]`);
+      if (card?.isConnected && !card.contains(document.activeElement)) {
+        card.focus({ preventScroll: true });
+      }
+    };
+    const frame = requestAnimationFrame(focus);
+    const retry = setTimeout(focus, 80);
+    window.addEventListener("focus", focus);
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(retry);
+      window.removeEventListener("focus", focus);
+    };
+  }, [review, reviewedId, reviewWithKeyboard]);
   // The agents tab follows the session under the pointer, showing its steps.
   // A short wait first: crossing rows with the pointer does not make the panel jump.
   const [agentFocus, setAgentFocus] = useState<string | null>(null);
@@ -491,7 +541,7 @@ export function Island() {
       .finally(() => controller.showPeek(AGENTS_OFFER_PEEK, AGENTS_OFFER_DONE_MS));
   };
 
-  const surface = surfaceOf(state);
+  const surface = reviewed && !state.launcher ? "activity" : surfaceOf(state);
   // What each tab holds: whether it is in the bar, and the bar's width.
   const tabCounts: Partial<Record<Tab, number>> = {
     shelf: shelfItems.length,
@@ -515,7 +565,7 @@ export function Island() {
   // Closed, the island lets clicks go to the window under it (a browser's
   // tabs); the backend says when the pointer rests on it, and it opens.
   const closed = surface === "idle" || surface === "activity" || surface === "peek" || surface === "hidden";
-  const passThrough = settings.general.passThrough && closed && !state.hovered && !state.dragging;
+  const passThrough = settings.general.passThrough && closed && !state.hovered && !state.dragging && !reviewed;
   useEffect(() => setIslandPassThrough(passThrough), [passThrough]);
   // The pointer on it shows at once (it grows a little, as when hovered).
   const [near, setNear] = useState(false);
@@ -627,8 +677,8 @@ export function Island() {
 
   const view = viewFor(
     surface,
-    { tab: state.tab, dragging: state.dragging, peekId: state.peek?.id ?? null, welcome: welcoming, timer: timing, timerSet: hasTimer },
-    { meeting, shown: meetingShown, coming },
+    { tab: state.tab, dragging: state.dragging, peekId: state.peek?.id ?? null, welcome: welcoming && !reviewed, timer: timing && !reviewed, timerSet: hasTimer },
+    { meeting, shown: meetingShown && !reviewed, coming },
     {
       lead: agentLead,
       shown: agentsShown,
@@ -637,7 +687,15 @@ export function Island() {
       usage: agentsUsage,
       onFocus: focusAgentRow,
       // A question is answered on its card: the island closes onto it.
-      onShow: () => dispatch({ type: "close" }),
+      onShow: (id) => {
+        dispatch({ type: "close" });
+        setReview({ id, keyboard: false });
+      },
+      onBack: reviewed ? () => {
+        setReview(null);
+        dispatch({ type: "press" });
+        dispatch({ type: "tab.select", tab: "agents" });
+      } : undefined,
       offer: offer && { state: offer, onConnect: () => answerOffer(true), onLater: () => answerOffer(false) },
     },
     pin,
@@ -648,7 +706,7 @@ export function Island() {
   const ease = [0.33, 1, 0.68, 1] as const;
 
   return (
-    <div className="island-stage" data-anchor={anchor}>
+    <div className="island-stage" data-anchor={anchor} ref={stageRef}>
       <IslandShell
         key={birth}
         target={target}
@@ -685,6 +743,8 @@ export function Island() {
           {content && (
             <motion.div
               key={view.key}
+              data-agent-review={reviewedId}
+              tabIndex={reviewed ? -1 : undefined}
               className="island-view"
               style={{ top: tabOffset, width: viewSize.width, height: viewSize.height - tabOffset, x: "-50%" }}
               initial={{ opacity: 0, y: 4, scale: ENTER[surface].scale, filter: `blur(${ENTER[surface].blur}px)` }}

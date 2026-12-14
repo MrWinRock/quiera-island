@@ -281,6 +281,19 @@
   color: var(--agent);
 }
 
+.agent-review-back {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  border: 0;
+  border-radius: 7px;
+  background: var(--fill-active);
+  color: var(--text-1);
+  cursor: pointer;
+}
+
 .agent-request-what {
   display: flex;
   align-items: center;
@@ -1109,6 +1122,19 @@
 .agent-sessions-block {
   display: flex;
   flex-direction: column;
+}
+
+.agent-project-heading {
+  margin: 5px 0 2px;
+  color: var(--text-2);
+  font: 600 11px/15px var(--font-ui);
+}
+
+.agent-command-detail {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
 }
 
 .agent-sessions-divider {

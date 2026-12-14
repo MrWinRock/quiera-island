@@ -64,6 +64,12 @@ Settings › AI agents › "Answer from your phone" shows a QR code. On the same
 
 In the launcher (Alt+Space), type `claude` or `codex` then a task: a new terminal opens with the agent working on it, in the folder of that agent's latest session (else your user folder).
 
+## Project view and OpenCode
+
+The Agents tab puts requests at the top, followed by sessions grouped by their Git repository. Linked worktrees show their own checkout names. Use **Ctrl+Alt+Shift+A** to open the oldest pending approval, or search for `review` in the launcher. Escape closes the review.
+
+Enable **OpenCode** under Settings → AI agents, then restart OpenCode. Quiera installs its own plugin in the global OpenCode `plugins` folder. It shows session status and forwards approval decisions between your PC and OpenCode. An approval answered directly in OpenCode also closes the corresponding Quiera card. The plugin reports tool and permission details locally and leaves the native permission prompt available.
+
 ## Any other agent
 
 Run this command at each step, with one JSON object on stdin, in Claude Code's hook format:

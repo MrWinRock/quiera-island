@@ -1,7 +1,7 @@
 import { describe as group, expect, it } from "vitest";
 import type { AgentSession } from "../../ipc/agents";
 import { fr } from "../../i18n/fr";
-import { agentNews, agentsLayout, span, describe, diffCardSize, fullest, leadSession, questionCardSize, requestLine, sortSessions, stepKind, stepText, usageTone } from "./format";
+import { agentNews, agentsLayout, groupProjects, span, describe, diffCardSize, fullest, leadSession, questionCardSize, requestLine, sortSessions, stepKind, stepText, usageTone } from "./format";
 
 const session = (id: string, state: AgentSession["state"], since = 0, tool: string | null = null, target: string | null = null): AgentSession => ({
   id,
@@ -28,6 +28,22 @@ group("leadSession", () => {
   it("shows nothing when no session is active", () => {
     expect(leadSession([session("a", "done"), session("b", "ready")])).toBeNull();
   });
+
+  it("reviews actual requests in arrival order ahead of passive waiting sessions", () => {
+    const request = { id: 2, tool: "Bash", target: null, detail: null, added: null, removed: null, questions: null, diff: null, always: false, danger: false };
+    const later = { ...session("later", "waiting", 1), request: { ...request, id: 3 } };
+    const first = { ...session("first", "waiting", 5), request };
+    const sessions = [session("terminal", "waiting", 0), later, first];
+    expect(leadSession(sessions)?.session.id).toBe("first");
+    expect(agentsLayout(sessions, null, 340).rows.map((s) => s.id)).toEqual(["first", "later", "terminal"]);
+  });
+});
+
+it("groups linked worktrees together and keeps equally named repositories distinct", () => {
+  const main = { ...session("a", "working"), projectKey: "one" };
+  const tree = { ...session("b", "working"), projectKey: "one", worktree: "feature" };
+  const other = { ...session("c", "working"), projectKey: "two" };
+  expect(groupProjects([main, other, tree]).map((group) => group.map((s) => s.id))).toEqual([["a", "b"], ["c"]]);
 });
 
 group("agentNews", () => {

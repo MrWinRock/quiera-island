@@ -18,6 +18,11 @@ export const en: Messages = {
     micLive: "Microphone unmuted",
     brightness: "Display brightness",
     controlFailed: "Windows couldn’t change this control.",
+    reviewShortcut: "Review the next agent request with Ctrl+Alt+Shift+A.",
+    pendingApprovals: "Needs your attention",
+    backToAgents: "Back to agents",
+    opencodeHint: "Show sessions and answer approvals from the island. Restart OpenCode after connecting it.",
+    opencodeMissing: "OpenCode wasn’t found on this PC.",
   },
   tabs: {
     performance: "Performance",
@@ -205,7 +210,7 @@ export const en: Messages = {
     denied: "Windows blocks the camera: Settings › Privacy & security › Camera › “Let desktop apps access your camera”.",
   },
   agents: {
-    name: (agent: string) => (agent === "claude" ? "Claude" : agent === "codex" ? "Codex" : agent === "antigravity" ? "Antigravity" : agent),
+    name: (agent: string) => (agent === "claude" ? "Claude" : agent === "codex" ? "Codex" : agent === "antigravity" ? "Antigravity" : agent === "opencode" ? "OpenCode" : agent),
     needsYou: "Needs your OK",
     asks: "Has a question",
     done: "Done",

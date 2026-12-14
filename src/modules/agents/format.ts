@@ -7,7 +7,7 @@ export const AGENT_ROWS = 5;
 const ROW_HEIGHT = 50;
 
 /** Waiting for its user: allowing something, or answering a question. */
-export const needsYou = (s: AgentSession) => s.state === "waiting" || s.state === "question";
+export const needsYou = (s: AgentSession) => !!s.request || s.state === "waiting" || s.state === "question";
 const active = (s: AgentSession) => s.state === "working" || needsYou(s);
 
 /**
@@ -17,9 +17,24 @@ const active = (s: AgentSession) => s.state === "working" || needsYou(s);
 export function leadSession(sessions: readonly AgentSession[]): { session: AgentSession; more: number } | null {
   const live = sessions.filter(active);
   if (live.length === 0) return null;
-  const waiting = live.filter(needsYou).sort((a, b) => a.since - b.since);
+  const waiting = live.filter(needsYou).sort(compareRequests);
   const session = waiting[0] ?? [...live].sort((a, b) => b.since - a.since)[0];
   return { session, more: live.length - 1 };
+}
+
+export function compareRequests(a: AgentSession, b: AgentSession): number {
+  return (a.request?.id ?? Number.MAX_SAFE_INTEGER) - (b.request?.id ?? Number.MAX_SAFE_INTEGER) || a.since - b.since;
+}
+
+export function groupProjects(sessions: readonly AgentSession[]): AgentSession[][] {
+  const groups = new Map<string, AgentSession[]>();
+  for (const session of sessions) {
+    const key = session.projectKey || session.project;
+    const group = groups.get(key) ?? [];
+    group.push(session);
+    groups.set(key, group);
+  }
+  return Array.from(groups.values());
 }
 
 /**
@@ -122,8 +137,13 @@ export function agentsLayout(
   const usageList = Array.isArray(usage) ? usage : [];
   const hasUsageCards = usageList.length > 0;
   const usageRow = !Array.isArray(usage) && Boolean(usage);
-  let rows = sortSessions(sessions).slice(0, AGENT_ROWS);
+  const ordered = sortSessions(sessions);
+  const waiting = ordered.filter(needsYou).sort(compareRequests);
+  const projects = groupProjects(ordered.filter((s) => !needsYou(s)));
+  const rows = [...waiting, ...projects.flat()];
   const focus = rows.find((s) => s.id === focusId) ?? rows[0] ?? null;
+  const headings = (waiting.length ? 1 : 0) + (projects.length > 1 ? Math.min(projects.length, AGENT_ROWS) : 0);
+  const rowCount = Math.min(rows.length, AGENT_ROWS);
   let steps = Math.min(focus?.recent.length ?? 0, AGENT_STEPS);
   // The session in focus says how full its context is, above its steps.
   const contextLine = focus?.context != null ? 1 : 0;
@@ -131,27 +151,21 @@ export function agentsLayout(
   const cardsH = hasUsageCards ? usageGridHeight(usageList) : 0;
   const height = () => {
     if (hasUsageCards) {
-      const sessionsH = rows.length > 0 ? 18 + rows.length * ROW_HEIGHT + (details() > 0 ? details() * STEP_HEIGHT + 6 : 0) : 0;
-      return Math.min(maxHeight, 22 + cardsH + sessionsH);
+      const sessionsH = rowCount > 0 ? 18 + rowCount * ROW_HEIGHT + (details() > 0 ? details() * STEP_HEIGHT + 6 : 0) : 0;
+      return 22 + cardsH + sessionsH + headings * 22;
     }
     return (
       20 +
       (usageRow ? USAGE_ROW_HEIGHT : 0) +
-      Math.max(1, rows.length) * ROW_HEIGHT +
+      Math.max(1, rowCount) * ROW_HEIGHT + headings * 22 +
       (details() > 0 ? details() * STEP_HEIGHT + 6 : 0)
     );
   };
   while (height() > maxHeight && steps > 0) steps--;
-  while (height() > maxHeight && rows.length > 1) {
-    // The last row that is not the one in focus gives way.
-    const drop = [...rows].reverse().find((s) => s !== focus);
-    if (!drop) break;
-    rows = rows.filter((s) => s !== drop);
-  }
   const width = hasUsageCards
     ? PANEL_MAX_WIDTH
     : Math.min(PANEL_MAX_WIDTH, Math.max(PANEL_MIN_WIDTH, usageRowWidth(usageList)));
-  return { rows, focus: focus?.id ?? null, steps, size: [width, height(), 28] };
+  return { rows, focus: focus?.id ?? null, steps, size: [width, Math.min(height(), maxHeight), 28] };
 }
 
 /** What opening a step does: a file, a page, a web search, or nothing. */
@@ -252,4 +266,9 @@ export function requestLine(r: AgentRequest, t: Messages["agents"]["request"]): 
     default:
       return { verb: t.use(r.tool ?? "?"), what: r.target, size: null };
   }
+}
+
+export function requestDetail(request: AgentRequest): string | null {
+  const value = request.detail ?? request.target;
+  return value && (value.length > 85 || value.includes("\n")) ? value : null;
 }

@@ -16,6 +16,11 @@ export const fr = {
     micLive: "Microphone réactivé",
     brightness: "Luminosité de l’écran",
     controlFailed: "Windows n’a pas pu appliquer ce réglage.",
+    reviewShortcut: "Examine la prochaine demande avec Ctrl+Alt+Maj+A.",
+    pendingApprovals: "En attente de ta réponse",
+    backToAgents: "Retour aux agents",
+    opencodeHint: "Affiche les sessions et réponds aux demandes depuis l’île. Redémarre OpenCode après l’avoir connecté.",
+    opencodeMissing: "OpenCode est introuvable sur ce PC.",
   },
   tabs: {
     performance: "Performances",
@@ -205,7 +210,7 @@ export const fr = {
     denied: "Windows bloque la caméra : Paramètres › Confidentialité et sécurité › Caméra › « Autoriser les applications de bureau ».",
   },
   agents: {
-    name: (agent: string) => (agent === "claude" ? "Claude" : agent === "codex" ? "Codex" : agent === "antigravity" ? "Antigravity" : agent),
+    name: (agent: string) => (agent === "claude" ? "Claude" : agent === "codex" ? "Codex" : agent === "antigravity" ? "Antigravity" : agent === "opencode" ? "OpenCode" : agent),
     needsYou: "Attend ton accord",
     asks: "Te pose une question",
     done: "Terminé",
