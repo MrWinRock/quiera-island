@@ -98,7 +98,7 @@ export function completeSettings(sent: Partial<Settings> | null | undefined): Se
   const result = out as unknown as Settings;
   const general = result.general;
   if (![30, 60, 120].includes(general.mediaFps)) general.mediaFps = 120;
-  if (![80, 90, 100].includes(general.opacity)) general.opacity = 100;
+  if (!Number.isInteger(general.opacity) || general.opacity < 0 || general.opacity > 100) general.opacity = 100;
   if (!/^#[0-9a-f]{6}$/i.test(general.accent)) general.accent = "";
   return result;
 }

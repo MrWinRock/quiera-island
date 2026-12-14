@@ -216,7 +216,7 @@ const ENTER: Record<Surface, { blur: number; scale: number }> = {
   idle: { blur: 0, scale: 1 },
   activity: { blur: 8, scale: 1 },
   peek: { blur: 8, scale: 1 },
-  expanded: { blur: 0, scale: 0.98 },
+  expanded: { blur: 0, scale: 1 },
   launcher: { blur: 0, scale: 0.98 },
 };
 
@@ -642,6 +642,7 @@ export function Island() {
   if (surface === "activity" && activeProgress && !reviewed) size = PROGRESS_SIZE;
   if (surface === "peek" && state.peek?.id === AGENTS_PEEK) size = AGENTS_PEEK_SIZE;
   if (surface === "peek" && state.peek?.id === AGENTS_OFFER_PEEK) size = AGENTS_OFFER_SIZE;
+  const barWidth = showTabs ? tabsWidth(tabCounts) : 0;
   if (surface === "expanded") {
     const [w, h, r] =
       state.tab === "performance"
@@ -669,7 +670,7 @@ export function Island() {
                   : hasMedia
                     ? (size ?? CLOCK_PANEL_SIZE)
                     : (size ?? CLOCK_PANEL_SIZE);
-    size = showTabs ? [Math.max(w, 300, tabsWidth(tabCounts)), h + TAB_BAR_HEIGHT, r] : [w, h, r];
+    size = showTabs ? [Math.max(w, 300, barWidth), h + TAB_BAR_HEIGHT, r] : [w, h, r];
   }
   const target = risen ? targetFor(surface, state.hovered || (near && passThrough), size) : RISEN;
   const viewSize = targetFor(surface, false, size);
@@ -744,8 +745,8 @@ export function Island() {
           {showTabs && (
             <motion.div
               key="tabs"
-              className="island-view"
-              style={{ width: viewSize.width, height: TAB_BAR_HEIGHT, x: "-50%" }}
+              className="island-view island-tab-strip"
+              style={{ width: barWidth, height: TAB_BAR_HEIGHT }}
               initial={{ opacity: 0 }}
               animate={{ opacity: 1, transition: { duration: DURATIONS.contentIn * timeScale, delay: DURATIONS.contentInDelay * timeScale } }}
               exit={{ opacity: 0, transition: { duration: DURATIONS.contentOut * timeScale } }}
@@ -770,7 +771,7 @@ export function Island() {
               tabIndex={reviewed ? -1 : undefined}
               className="island-view"
               style={{ top: tabOffset, width: viewSize.width, height: viewSize.height - tabOffset, x: "-50%" }}
-              initial={{ opacity: 0, y: 4, scale: ENTER[surface].scale, filter: `blur(${ENTER[surface].blur}px)` }}
+              initial={{ opacity: 0, y: showTabs ? 0 : 4, scale: ENTER[surface].scale, filter: `blur(${ENTER[surface].blur}px)` }}
               animate={{
                 opacity: 1,
                 y: 0,

@@ -6,7 +6,6 @@ import {
   focusAgent,
   getAgentsStatus,
   openAgentStep,
-  refreshAgentsUsage,
   type AgentAction,
   type AgentDecision,
   type AgentPick,
@@ -20,7 +19,7 @@ import type { Size } from "../../island/geometry";
 import { localeOf, useLang, useT, type Lang } from "../../i18n";
 import { updateSettings, useSettings } from "../../settings/store";
 import { RING_IN_PILL_FROM, describe, fullest, groupProjects, minutesSince, needsYou, requestDetail, requestLine, span, stepKind, stepText, usageTone } from "./format";
-import { useAgentsNow } from "./store";
+import { useAgentsNow, useRefreshState, reloadUsage } from "./store";
 import "./agents.css";
 
 const ignore = () => {};
@@ -700,7 +699,8 @@ export function AgentsPanel({
   const now = useAgentsNow();
   const settings = useSettings();
   const alertOn = settings.agents.usageAlert;
-  const [refreshing, setRefreshing] = useState(false);
+  const refreshState = useRefreshState();
+  const refreshing = refreshState === "loading";
   const [servicesOpen, setServicesOpen] = useState(false);
   const waiting = rows.filter(needsYou);
   const projects = groupProjects(rows.filter((session) => !needsYou(session)));
@@ -719,13 +719,9 @@ export function AgentsPanel({
     })).catch(ignore);
   };
 
-  const refresh = () => {
-    if (refreshing) return;
-    setRefreshing(true);
-    refreshAgentsUsage()
-      .catch(ignore)
-      .finally(() => setRefreshing(false));
-  };
+  const status = refreshState === "idle"
+    ? latestUpdated > 0 ? t.usageUpdated(formatClockTime(latestUpdated, lang)) : ""
+    : t.refreshStatus[refreshState];
 
   return (
     <div className="agent-panel" onClick={(e) => e.stopPropagation()}>
@@ -743,18 +739,22 @@ export function AgentsPanel({
           </button>
         </label>
         <div className="usage-header-actions">
-          {latestUpdated > 0 && (
-            <span className="usage-updated">{t.usageUpdated(formatClockTime(latestUpdated, lang))}</span>
+          {settings.agents.usage && (
+            <>
+              <span className="usage-updated" role="status">{status}</span>
+              <button
+                type="button"
+                className="usage-icon-btn"
+                aria-label={t.usageRefresh}
+                aria-busy={refreshing}
+                disabled={refreshing}
+                title={refreshing ? status : t.usageRefresh}
+                onClick={press(reloadUsage)}
+              >
+                <RefreshIcon />
+              </button>
+            </>
           )}
-          <button
-            type="button"
-            className={`usage-icon-btn ${refreshing ? "usage-icon-btn--spin" : ""}`}
-            aria-label={t.usageRefresh}
-            title={t.usageRefresh}
-            onClick={press(refresh)}
-          >
-            <RefreshIcon />
-          </button>
           <button
             type="button"
             className={`usage-pill-btn ${servicesOpen ? "usage-pill-btn--on" : ""}`}

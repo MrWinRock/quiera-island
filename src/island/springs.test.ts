@@ -7,15 +7,10 @@ function dampingRatio(s: { stiffness: number; damping: number; mass?: number }):
 }
 
 describe("springs", () => {
-  it("opens with a little bounce and closes with less", () => {
-    expect(dampingRatio(SPRINGS.widthOpen)).toBeLessThan(dampingRatio(SPRINGS.widthClose));
-    expect(dampingRatio(SPRINGS.heightOpen)).toBeLessThan(dampingRatio(SPRINGS.heightClose));
-  });
-
-  it("keeps the bounce when slowed down: only time stretches", () => {
-    const slow = slowed(SPRINGS.widthOpen, 4);
-    expect(dampingRatio(slow)).toBeCloseTo(dampingRatio(SPRINGS.widthOpen), 10);
-    expect(slow.stiffness).toBe(SPRINGS.widthOpen.stiffness / 16);
+  it("keeps vertical damping when slowed down", () => {
+    const slow = slowed(SPRINGS.y, 4);
+    expect(dampingRatio(slow)).toBeCloseTo(dampingRatio(SPRINGS.y), 10);
+    expect(slow.stiffness).toBe(SPRINGS.y.stiffness / 16);
   });
 
   it("returns the spring itself at normal speed", () => {

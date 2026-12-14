@@ -230,41 +230,45 @@ function Appearance({ settings, save }: { settings: Settings; save: ReturnType<t
   const set = (patch: Partial<Settings["general"]>) =>
     save((s) => ({ ...s, general: { ...s.general, ...patch } }));
   const defaults = DEFAULT_SETTINGS.general;
-  const colors = Object.values(themes);
+  const accent = g.accent || themes[g.theme].accent;
+  const [draftOpacity, setDraftOpacity] = useState<number | null>(null);
+  const opacity = draftOpacity ?? g.opacity;
   return (
     <>
       <section className="theme-presets" aria-label={t.theme}>
         {(Object.keys(themes) as Theme[]).map((id) => (
           <button key={id} type="button" aria-pressed={id === g.theme}
-            onClick={() => set({ theme: id, accent: "" })}>
-            <span className="theme-preview" aria-hidden="true"
-              style={themeStyle({ ...g, theme: id, accent: id === g.theme ? g.accent : "" })}>
-              <span className="theme-mini"><i /><i /><i /></span>
-            </span>
+            onClick={() => set({ theme: id })}>
+            <span className="theme-swatch" style={{ background: themes[id].shell, borderColor: themes[id].accent }} />
             {themes[id].name}
           </button>
         ))}
       </section>
       <Group>
         <Row title={t.accent}>
-          <div className="theme-colors">
-            {colors.map(({ name, accent: color }) => (
-              <button key={color} style={{ background: color }} aria-label={name + " accent"} title={name + " · " + color}
-                aria-pressed={(g.accent || themes[g.theme].accent) === color}
-                onClick={() => set({ accent: color })} />
-            ))}
-            <label className="custom-accent" title={g.accent || "Custom color"}
-              style={g.accent && !colors.some((c) => c.accent === g.accent) ? { background: g.accent, outline: "2px solid white", outlineOffset: 2 } : undefined}>
-              <input type="color" aria-label="Custom color" defaultValue={g.accent || themes[g.theme].accent}
-                key={g.theme + g.accent} ref={(input) => {
-                  if (input) input.onchange = () => set({ accent: input.value });
-                }} />
-            </label>
-          </div>
+          <label className="accent-picker">
+            <input type="color" aria-label={t.accent} defaultValue={accent} key={accent}
+              ref={(input) => {
+                if (input) input.onchange = () => set({ accent: input.value });
+              }} />
+            <span>{accent.toUpperCase()}</span>
+          </label>
         </Row>
         <Row title={t.opacity}>
-          <Choice value={String(g.opacity)} options={[80, 90, 100].map((n) => ({ value: String(n), label: n + "%" }))}
-            onChange={(v) => set({ opacity: Number(v) })} />
+          <div className="island-opacity">
+            <input className="range" type="range" aria-label={t.opacity} aria-valuetext={opacity + "%"}
+              min={0} max={100} step={1} value={opacity}
+              style={{ "--fill": opacity + "%" } as React.CSSProperties}
+              onChange={(e) => setDraftOpacity(e.target.valueAsNumber)}
+              ref={(input) => {
+                // Native change commits once on release, avoiding a disk write per pointer move.
+                if (input) input.onchange = () => {
+                  set({ opacity: input.valueAsNumber });
+                  setDraftOpacity(null);
+                };
+              }} />
+            <output>{opacity}%</output>
+          </div>
         </Row>
         <Row title={t.fps} description="Progress and synced lyrics follow your display up to this limit. Lower rates save power.">
           <Choice value={String(g.mediaFps)} options={[30, 60, 120].map((n) => ({ value: String(n), label: n + " FPS" }))}

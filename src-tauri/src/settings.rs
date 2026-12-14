@@ -399,6 +399,7 @@ impl Settings {
     pub fn migrate(mut self) -> Self {
         // Version 1 is the first: nothing to bring up yet.
         self.version = VERSION;
+        self.general.opacity = self.general.opacity.min(100);
         self.media.lyrics_offset_ms = self.media.lyrics_offset_ms.clamp(-5000, 5000);
         self.calendar.remind_minutes = self.calendar.remind_minutes.clamp(1, 60);
         self.launcher
@@ -471,11 +472,42 @@ pub fn open_window(app: &AppHandle) {
     open_window_at(app, None);
 }
 
+/// A click on the no-activate island doesn't transfer foreground focus.
+/// Raise Settings once, then return it to the normal window stack.
+fn present_settings(window: &tauri::WebviewWindow) {
+    let _ = window.unminimize();
+    let _ = window.show();
+    #[cfg(windows)]
+    let raised = window.set_always_on_top(true).is_ok();
+    if let Err(error) = window.set_focus() {
+        log::warn!("could not focus settings: {error}");
+    }
+    #[cfg(windows)]
+    {
+        // Windows may still be restoring a minimized window when set_focus runs.
+        // Keep it raised through that transition without blocking the UI thread.
+        let window = window.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(180));
+            if window.is_visible().unwrap_or(false)
+                && !window.is_minimized().unwrap_or(true)
+                && let Ok(hwnd) = window.hwnd()
+                && !crate::platform::window_in_front(hwnd.0 as isize)
+            {
+                crate::platform::focus_window(hwnd.0 as isize);
+                let _ = window.set_focus();
+            }
+            if raised && let Err(error) = window.set_always_on_top(false) {
+                log::warn!("could not restore settings window level: {error}");
+            }
+        });
+    }
+}
+
 /// Opens the settings, on one section ("about") when given.
 pub fn open_window_at(app: &AppHandle, section: Option<&str>) {
     if let Some(window) = app.get_webview_window(WINDOW) {
-        let _ = window.unminimize();
-        let _ = window.set_focus();
+        present_settings(&window);
         if let Some(section) = section {
             let _ = window.emit(SECTION_EVENT, section);
         }
@@ -487,6 +519,7 @@ pub fn open_window_at(app: &AppHandle, section: Option<&str>) {
     };
     let built = tauri::WebviewWindowBuilder::new(app, WINDOW, tauri::WebviewUrl::App(page.into()))
         .title("Quiera settings")
+        .visible(false)
         .inner_size(780.0, 560.0)
         .min_inner_size(680.0, 460.0)
         .theme(Some(tauri::Theme::Dark))
@@ -495,8 +528,9 @@ pub fn open_window_at(app: &AppHandle, section: Option<&str>) {
         .maximizable(false)
         .center()
         .build();
-    if let Err(e) = built {
-        log::error!("could not open the settings: {e}");
+    match built {
+        Ok(window) => present_settings(&window),
+        Err(e) => log::error!("could not open the settings: {e}"),
     }
 }
 
@@ -608,7 +642,10 @@ mod tests {
         assert!(!saved.contains("language"));
         let old: Shortcut = serde_json::from_str(r#""Ctrl+Maj+Espace""#).unwrap();
         assert_eq!(old, Shortcut::CtrlShiftSpace);
-        assert_eq!(serde_json::to_string(&old).unwrap(), r#""Ctrl+Shift+Space""#);
+        assert_eq!(
+            serde_json::to_string(&old).unwrap(),
+            r#""Ctrl+Shift+Space""#
+        );
         assert_eq!(serde_json::from_str::<General>(&saved).unwrap(), general);
     }
 

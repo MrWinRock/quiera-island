@@ -880,7 +880,7 @@
 
 .usage-updated {
   font-size: 11px;
-  color: var(--text-3);
+  color: var(--text-2);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -904,8 +904,19 @@
   color: var(--text-1);
 }
 
-.usage-icon-btn--spin svg {
+.usage-icon-btn:disabled {
+  cursor: progress;
+  color: var(--highlight);
+  background: var(--fill-active);
+}
+
+.usage-icon-btn[aria-busy="true"] svg {
+  transform-origin: center;
   animation: usage-spin 0.8s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .usage-icon-btn[aria-busy="true"] svg { animation: none; }
 }
 
 @keyframes usage-spin {

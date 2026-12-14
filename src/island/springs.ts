@@ -1,8 +1,4 @@
-/**
- * Every spring and duration of the shell, in one place. Values start from
- * Bloom's (GPL-3.0) and follow one rule shared with Boring Notch and
- * Notchify: open with a little bounce, close calmly without overshoot.
- */
+/** Timing for the shell. Only the vertical entrance uses a spring. */
 
 export interface Spring {
   type: "spring";
@@ -21,16 +17,12 @@ const spring = (stiffness: number, damping: number, mass?: number): Spring => ({
 });
 
 export const SPRINGS = {
-  widthOpen: spring(400, 31),
-  widthClose: spring(400, 40),
-  heightOpen: spring(450, 29),
-  heightClose: spring(450, 40),
-  radius: spring(1000, 40),
   y: spring(550, 45, 0.8),
 } as const;
 
 /** Durations in seconds. */
 export const DURATIONS = {
+  resize: 0.24,
   /** The flares fading in when the birth bubble meets the edge. */
   flares: 0.3,
   fill: 0.3,

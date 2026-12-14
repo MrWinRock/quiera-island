@@ -331,6 +331,12 @@ export const en = {
     usageAlertLabel: "Tell me before I run out",
     usageUpdated: (time: string) => `Updated ${time}`,
     usageRefresh: "Refresh usage",
+    refreshStatus: {
+      loading: "Refreshing…",
+      updated: "Updated",
+      unchanged: "No new data",
+      failed: "Failed · retry",
+    },
     usageServices: "Services",
     usageWindowLong: (minutes: number) =>
       minutes >= 43200

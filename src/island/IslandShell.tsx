@@ -1,13 +1,13 @@
 import { useEffect, type ReactNode } from "react";
-import { animate, motion, useMotionValue, useTransform, type MotionValue } from "motion/react";
+import { animate, motion, useMotionValue, useTransform } from "motion/react";
 import type { ShellTarget } from "./geometry";
 import { bodyPath, FLARE, leftFlarePath, rightFlarePath, silhouetteWidth } from "./shell";
 import { DURATIONS, slowed, SPRINGS, type Spring } from "./springs";
 
 interface IslandShellProps {
-  /** Where the shell is heading. Changing it mid-flight retargets the springs. */
+  /** Where the shell is heading. A new target can interrupt an animation. */
   target: ShellTarget;
-  /** Shape at mount, before springing toward `target`. */
+  /** Shape at mount, before moving toward `target`. */
   initial: ShellTarget;
   /** 1 = normal speed; 4 = four times slower (debug). */
   timeScale: number;
@@ -19,9 +19,8 @@ interface IslandShellProps {
 }
 
 /**
- * The island's physical surface. Every dimension is a spring-driven motion
- * value: a new target never restarts an animation, it bends the current one,
- * keeping its velocity. Content lives in a clip that follows the same values.
+ * Resize from the current bounds without inheriting spring velocity when a
+ * hover or rapid tab switch interrupts a transition. The clip follows the same values.
  */
 export function IslandShell({
   target,
@@ -45,14 +44,15 @@ export function IslandShell({
   useEffect(() => {
     const spring = (s: Spring) => (reducedMotion ? { duration: 0.12 } : slowed(s, timeScale));
     const tween = (seconds: number) => ({ duration: seconds * timeScale, ease: "easeOut" as const });
-    // Growing uses the bouncier spring, shrinking the calm one, per axis.
-    const pick = (value: MotionValue<number>, to: number, grow: Spring, shrink: Spring) =>
-      spring(to >= value.get() ? grow : shrink);
-
-    animate(width, tw, pick(width, tw, SPRINGS.widthOpen, SPRINGS.widthClose));
-    animate(height, th, pick(height, th, SPRINGS.heightOpen, SPRINGS.heightClose));
-    animate(topRadius, ttr, spring(SPRINGS.radius));
-    animate(bottomRadius, tbr, spring(SPRINGS.radius));
+    const resize = {
+      type: "tween" as const,
+      duration: reducedMotion ? 0.12 : DURATIONS.resize * timeScale,
+      ease: [0.22, 1, 0.36, 1] as const,
+    };
+    animate(width, tw, resize);
+    animate(height, th, resize);
+    animate(topRadius, ttr, resize);
+    animate(bottomRadius, tbr, resize);
     animate(y, ty, spring(SPRINGS.y));
     animate(flares, tf, tween(DURATIONS.flares));
     animate(fill, tfill, tween(DURATIONS.fill));

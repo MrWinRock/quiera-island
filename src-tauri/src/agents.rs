@@ -1743,9 +1743,9 @@ pub fn agents_usage() -> Vec<Usage> {
 
 /// Immediately re-reads Codex and Antigravity usage on demand.
 #[tauri::command]
-pub async fn agents_refresh_usage(app: AppHandle) -> Vec<Usage> {
+pub async fn agents_refresh_usage(app: AppHandle) -> Result<Vec<Usage>, String> {
     let handle = app.clone();
-    let _ = tauri::async_runtime::spawn_blocking(move || {
+    tauri::async_runtime::spawn_blocking(move || {
         if !crate::settings::get().agents.usage {
             return;
         }
@@ -1761,8 +1761,9 @@ pub async fn agents_refresh_usage(app: AppHandle) -> Vec<Usage> {
         }
         publish_usage(&handle);
     })
-    .await;
-    agents_usage()
+    .await
+    .map_err(|error| error.to_string())?;
+    Ok(agents_usage())
 }
 
 /// Extracts the newest non-empty Codex `rate_limits` entry from a session JSONL tail.
@@ -1880,17 +1881,49 @@ fn antigravity_usage_command(program: &Path) -> std::process::Command {
     command
 }
 
+/// Drain stdout concurrently so a full pipe cannot block the child while we wait.
+/// A stalled quota command must not block manual refresh or the background poller.
+fn quota_output(mut command: std::process::Command, timeout: Duration) -> Option<Vec<u8>> {
+    use std::process::Stdio;
+    let mut child = command
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut stdout = child.stdout.take()?;
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let result = stdout.read_to_end(&mut bytes).map(|_| bytes);
+        let _ = tx.send(result);
+    });
+    let start = Instant::now();
+    while start.elapsed() < timeout {
+        match child.try_wait() {
+            Ok(Some(status)) if status.success() => {
+                return rx
+                    .recv_timeout(timeout.saturating_sub(start.elapsed()))
+                    .ok()?
+                    .ok();
+            }
+            Ok(Some(_)) => return None,
+            Ok(None) => std::thread::sleep(Duration::from_millis(40)),
+            Err(_) => break,
+        }
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    None
+}
+
 /// Reads Antigravity's account quota via `agy usage --json` (no console window).
 fn read_antigravity_usage(
     app: &AppHandle,
 ) -> Option<(Vec<UsageWindow>, Option<String>, Option<String>)> {
     let home = app.path().home_dir().ok();
     let program = find_agy(home.as_deref())?;
-    let output = antigravity_usage_command(&program).output().ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let report: Value = serde_json::from_slice(&output.stdout).ok()?;
+    let output = quota_output(antigravity_usage_command(&program), Duration::from_secs(8))?;
+    let report: Value = serde_json::from_slice(&output).ok()?;
     let windows = antigravity_usage(&report);
     if windows.is_empty() {
         return None;
@@ -3817,6 +3850,22 @@ mod tests {
         assert_eq!(windows[1].minutes, 10080);
         assert!((windows[1].used - 5.0).abs() < 1e-6);
         assert!(windows[1].resets_at.is_some());
+    }
+
+    #[test]
+    fn quota_output_drains_and_bounds_child_lifetime() {
+        let command = || {
+            let mut cmd = std::process::Command::new(std::env::current_exe().unwrap());
+            cmd.arg("--list");
+            crate::platform::configure_background_command(&mut cmd);
+            cmd
+        };
+        assert!(
+            !quota_output(command(), Duration::from_secs(10))
+                .unwrap()
+                .is_empty()
+        );
+        assert!(quota_output(command(), Duration::ZERO).is_none());
     }
 
     #[test]

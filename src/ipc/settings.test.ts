@@ -25,14 +25,18 @@ describe("completeSettings", () => {
     const old = completeSettings({ general: { language: "fr" } } as never);
     expect(old.general.mediaFps).toBe(120);
     expect(old.general.theme).toBe("midnight");
-    const bad = completeSettings({ general: { mediaFps: 0, opacity: 5, accent: "invalid" } } as never);
+    const bad = completeSettings({ general: { mediaFps: 0, opacity: 105, accent: "invalid" } } as never);
     expect(bad.general).toMatchObject({ mediaFps: 120, opacity: 100, accent: "" });
   });
 
   it("keeps custom colors, transparency and a lower frame rate", () => {
-    const appearance = { theme: "forest", accent: "#F77708", opacity: 80, mediaFps: 60 } as const;
+    const appearance = { theme: "forest", accent: "#F77708", opacity: 47, mediaFps: 60 } as const;
     const saved = completeSettings({ general: { ...DEFAULT_SETTINGS.general, ...appearance } });
     expect(saved.general).toMatchObject(appearance);
+  });
+
+  it.each([0, 1, 79, 89, 99, 100])("keeps %i percent opacity", (opacity) => {
+    expect(completeSettings({ general: { ...DEFAULT_SETTINGS.general, opacity } }).general.opacity).toBe(opacity);
   });
 
   it("gives the defaults for nothing at all", () => {

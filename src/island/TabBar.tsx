@@ -1,4 +1,3 @@
-import { motion } from "motion/react";
 import type { ReactNode } from "react";
 import type { Tab } from "../machine/island-machine";
 import { NoteIcon } from "../modules/media/icons";
@@ -73,6 +72,7 @@ interface TabBarProps {
 export function TabBar({ tab, hasMedia, counts, badges, order, hidden, onSelect }: TabBarProps) {
   const labels = useT().tabs;
   const tabs = orderTabs(order).filter((def) => tabShown(def, tab, counts[def.id] ?? 0, hidden));
+  const activeLabel = tabFace(tab, labels, hasMedia).label;
   return (
     <div className="tabs">
       <div className="tab-list" role="tablist">
@@ -103,16 +103,13 @@ export function TabBar({ tab, hasMedia, counts, badges, order, hidden, onSelect 
                 onSelect(id);
               }}
             >
-              {tab === id && (
-                <motion.span layoutId="tab-pill" className="tab-pill" transition={{ type: "spring", stiffness: 500, damping: 38 }} />
-              )}
               <span className="tab-icon">{icon}</span>
-              {tab === id && <span className="tab-name">{label}</span>}
               {badge ? <span className="tab-badge">{badge > 99 ? "99+" : badge}</span> : null}
             </button>
           );
         })}
       </div>
+      <span className="tab-name" aria-hidden="true">{activeLabel}</span>
       {/* Not a tab: the settings, in their own window. */}
       <button
         className="tab tab--settings"
