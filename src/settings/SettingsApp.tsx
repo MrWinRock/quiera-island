@@ -2,7 +2,7 @@ import { themes, themeStyle } from "./theme";
 import { DEFAULT_SETTINGS, type Theme } from "../ipc/settings";
 import { matchesSection } from "./search";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { AnimatePresence, motion, Reorder } from "motion/react";
+import { AnimatePresence, motion, Reorder, useDragControls } from "motion/react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { openLink } from "../ipc/notifications";
@@ -365,6 +365,43 @@ function Grip() {
   );
 }
 
+function SortableTab({ id, on, onToggle, onStart, onEnd }: {
+  id: Tab;
+  on: boolean;
+  onToggle(next: boolean): void;
+  onStart(): void;
+  onEnd(): void;
+}) {
+  const controls = useDragControls();
+  const messages = useT();
+  const t = messages.settings.tabs;
+  const { label, icon } = tabFace(id, messages.tabs, false);
+  const def = TABS.find((item) => item.id === id)!;
+  return (
+    <Reorder.Item
+      value={id}
+      className="tab-row"
+      aria-label={label}
+      aria-describedby="tab-order-hint"
+      dragListener={false}
+      dragControls={controls}
+      onDragStart={onStart}
+      onDragEnd={onEnd}
+      whileDrag={{ backgroundColor: "var(--theme-active)", boxShadow: "0 6px 18px #0006", zIndex: 1 }}
+    >
+      <span className="tab-row-grip" title={t.drag} onPointerDown={(event) => controls.start(event)}>
+        <Grip />
+      </span>
+      <span className={on ? "tab-row-icon" : "tab-row-icon tab-row-icon--off"}>{icon}</span>
+      <div className="row-text">
+        <div className="row-title">{label}</div>
+        <div className="row-desc">{def.when === "always" ? t.always : t.content}</div>
+      </div>
+      <Toggle label={t.show(label)} on={on} onChange={onToggle} />
+    </Reorder.Item>
+  );
+}
+
 /** The island's tabs: dragged into order, each shown or hidden. Home stays first. */
 function Tabs({ settings, save }: { settings: Settings; save: ReturnType<typeof useSave>["save"] }) {
   const messages = useT();
@@ -375,18 +412,29 @@ function Tabs({ settings, save }: { settings: Settings; save: ReturnType<typeof 
     .map((def) => def.id)
     .filter((id) => id !== "home" && (id !== "performance" || performance));
   const [order, setOrder] = useState<Tab[]>(arrange);
-  const latest = useRef(order);
-  latest.current = order;
+  const dragging = useRef(false);
+  const pending = useRef<Tab[] | null>(null);
   // Changed elsewhere (another window): follow.
   useEffect(() => setOrder(arrange()), [saved, performance]);
   const hidden = settings.tabs.hidden;
-  const commit = () =>
+  const commit = (next: Tab[]) =>
     save((s) => {
       // Retain entries this platform cannot arrange, including plugin tabs.
-      const order = ["home", ...latest.current];
+      const order = ["home", ...next];
       const unavailable = s.tabs.order.filter((id) => !order.includes(id));
       return { ...s, tabs: { ...s.tabs, order: [...order, ...unavailable] } };
     });
+  // Motion's keyboard reordering fires onReorder without pointer drag callbacks.
+  const reorder = (next: Tab[]) => {
+    setOrder(next);
+    if (dragging.current) pending.current = next;
+    else commit(next);
+  };
+  const finish = () => {
+    dragging.current = false;
+    if (pending.current) commit(pending.current);
+    pending.current = null;
+  };
   const show = (id: Tab, on: boolean) =>
     save((s) => {
       const others = s.tabs.hidden.filter((h) => h !== id);
@@ -394,6 +442,7 @@ function Tabs({ settings, save }: { settings: Settings; save: ReturnType<typeof 
     });
   return (
     <>
+      <p className="tab-hint" id="tab-order-hint">{t.hint}</p>
       <Group>
         <div className="tab-row tab-row--fixed">
           <span className="tab-row-grip" />
@@ -403,28 +452,19 @@ function Tabs({ settings, save }: { settings: Settings; save: ReturnType<typeof 
             <div className="row-desc">{t.homeHint}</div>
           </div>
         </div>
-        <Reorder.Group axis="y" values={order} onReorder={setOrder} className="tab-list">
-          {order.map((id) => {
-            const def = TABS.find((d) => d.id === id)!;
-            const { label, icon } = tabFace(id, messages.tabs, false);
-            const on = !hidden.includes(id);
-            return (
-              <Reorder.Item key={id} value={id} className="tab-row" onDragEnd={commit} whileDrag={{ scale: 1.02, boxShadow: "0 8px 24px rgba(0,0,0,0.5)", zIndex: 1 }}>
-                <span className="tab-row-grip" title={t.drag}>
-                  <Grip />
-                </span>
-                <span className={`tab-row-icon ${on ? "" : "tab-row-icon--off"}`}>{icon}</span>
-                <div className="row-text">
-                  <div className="row-title">{label}</div>
-                  <div className="row-desc">{def.when === "always" ? t.always : t.content}</div>
-                </div>
-                <Toggle label={t.show(label)} on={on} onChange={(next) => show(id, next)} />
-              </Reorder.Item>
-            );
-          })}
+        <Reorder.Group axis="y" values={order} onReorder={reorder} className="settings-tab-list">
+          {order.map((id) => (
+            <SortableTab
+              key={id}
+              id={id}
+              on={!hidden.includes(id)}
+              onToggle={(next) => show(id, next)}
+              onStart={() => { dragging.current = true; }}
+              onEnd={finish}
+            />
+          ))}
         </Reorder.Group>
       </Group>
-      <p className="tab-hint">{t.hint}</p>
       {performance && settings.performance.pin && (
         <div className="tab-pin-clear">
           <button className="button" onClick={() => save((s) => ({ ...s, performance: { pin: null } }))}>
@@ -1104,7 +1144,7 @@ export function SettingsApp() {
           </button>
         ))}
       </nav>
-      <main className="main" ref={main}>
+      <motion.main layoutScroll className="main" ref={main}>
         <AnimatePresence mode="wait" initial={false}>
           <motion.div key={section} className="page" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.16 }}>
             {section !== "about" && <h1 className="page-title">{t.sections[section]}</h1>}
@@ -1122,7 +1162,7 @@ export function SettingsApp() {
           </motion.div>
         </AnimatePresence>
         {error && <div className="error">{t.saveError(error)}</div>}
-      </main>
+      </motion.main>
       </div>
     </div>
   );

@@ -493,7 +493,7 @@ export const en = {
       content: "Shows up when it holds something",
       show: (name: string) => `Show the ${name} tab`,
       drag: "Drag to move",
-      hint: "Drag the tabs to choose their order in the island. A hidden tab comes back when the island opens on it (a notification, the timer ringing).",
+      hint: "Drag the dotted handles to reorder tabs. With a row focused, press Space, move with ↑ or ↓, then press Space again.",
     },
     appearance: {
       theme: "Theme",

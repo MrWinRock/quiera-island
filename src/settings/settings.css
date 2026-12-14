@@ -272,7 +272,8 @@ button {
 
 /* ---- Tabs ---- */
 
-.tab-list {
+.settings-tab-list {
+  display: block;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -282,12 +283,17 @@ button {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   min-height: 56px;
-  padding: 10px 16px 10px 10px;
+  padding: 6px 16px 6px 4px;
   box-sizing: border-box;
   border-top: 1px solid rgba(255, 255, 255, 0.05);
-  background: #101012;
+  background: var(--card);
+}
+
+.tab-row:focus-visible {
+  outline: 2px solid var(--highlight);
+  outline-offset: -3px;
 }
 
 .tab-row--fixed {
@@ -297,13 +303,24 @@ button {
 .tab-row-grip {
   display: grid;
   place-items: center;
-  width: 18px;
-  height: 30px;
-  color: var(--text-3);
-  cursor: grab;
+  flex: none;
+  width: 36px;
+  height: 42px;
+  border-radius: 8px;
 }
 
-.tab-row:active .tab-row-grip {
+.settings-tab-list .tab-row-grip {
+  color: var(--text-2);
+  cursor: grab;
+  touch-action: none;
+}
+
+.settings-tab-list .tab-row-grip:hover {
+  background: var(--fill-active);
+  color: var(--highlight);
+}
+
+.settings-tab-list .tab-row-grip:active {
   cursor: grabbing;
 }
 
@@ -324,7 +341,7 @@ button {
 }
 
 .tab-hint {
-  margin: -10px 4px 0;
+  margin: 0 4px 12px;
   font-size: 12px;
   line-height: 16px;
   color: var(--text-3);
