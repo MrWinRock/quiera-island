@@ -39,6 +39,7 @@ pub use controls::{
 };
 pub use crash::install_crash_logger;
 pub use file_drop::watch_file_drops;
+pub(crate) use fullscreen::foreground_monitor_point;
 pub use island::reassert_topmost as raise_island;
 pub use island::{
     pointer, prepare_island_window, set_island_click_through, set_island_region, show_island_window,

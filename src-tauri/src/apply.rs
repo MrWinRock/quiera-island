@@ -36,7 +36,9 @@ pub fn changed(app: &AppHandle, previous: &Settings, now: &Settings) {
     {
         log::warn!("{e}");
     }
-    if previous.general.screen != now.general.screen
+    if (previous.general.screen != now.general.screen
+        || previous.general.follow_active_window != now.general.follow_active_window
+        || previous.general.screen_anchors != now.general.screen_anchors)
         && let Some(window) = app.get_webview_window(island::LABEL)
         && let Err(e) = island::place(&window)
     {

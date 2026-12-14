@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type { ScreenAnchor } from "./settings";
 
 /** A rectangle in the island window's CSS pixels. */
 export interface RegionRect {
@@ -21,6 +22,8 @@ export function setIslandPassThrough(on: boolean): void {
 
 /** Whether the island's shortcut works (another app may hold it). */
 export const islandShortcutHeld = () => invoke<boolean>("island_shortcut_held");
+export const getIslandAnchor = () => invoke<ScreenAnchor>("island_anchor");
+export const onIslandAnchor = (callback: (anchor: ScreenAnchor) => void) => listen<ScreenAnchor>("island://anchor", ({ payload }) => callback(payload));
 
 /** While a shortcut is recorded, the current one lets its keys through. */
 export function setShortcutRecording(recording: boolean): void {

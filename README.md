@@ -45,6 +45,10 @@ A Dynamic Island for Windows: an island at the top of your screen for music and 
 - Finds apps and files on every drive, by name or by kind ("images", "videos").
 - Computes, starts timers, starts an agent ("claude fix the tests") and searches the web.
 
+**Windows controls and displays**
+
+- Choose an island position for each display, or have Quiera follow the display with the active window.
+
 **Behaves well**
 - Every setting applies at once: start with Windows, screen, hover, shortcut, lyrics, each module and peek.
 - Steps aside for fullscreen apps, follows display changes and recovers from web view crashes.

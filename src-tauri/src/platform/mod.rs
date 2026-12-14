@@ -15,6 +15,8 @@ mod macos;
 mod windows;
 
 #[cfg(target_os = "windows")]
+pub(crate) use windows::foreground_monitor_point;
+#[cfg(target_os = "windows")]
 pub(crate) use windows::{launch_task_manager, sample_performance};
 
 #[cfg(target_os = "linux")]
@@ -71,6 +73,8 @@ pub use windows::{
 pub enum SystemEvent {
     /// Monitors, resolution or work area changed: re-place the island.
     DisplayChanged,
+    #[cfg(windows)]
+    ForegroundDisplayChanged,
     /// Back from sleep or the lock screen.
     Resumed,
     /// Explorer restarted (the notification-area icon re-adds itself).

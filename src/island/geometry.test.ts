@@ -33,6 +33,12 @@ describe("targetBox", () => {
     expect(targetBox(targetFor("idle", false), 680)).toEqual({ x: 263, y: 0, width: 154, height: 36 });
   });
 
+  it("keeps the hit region at the selected edge as the island expands", () => {
+    expect(targetBox(targetFor("idle", false), 680, 2, "left")?.x).toBe(0);
+    const open = targetBox(targetFor("expanded", false), 680, 2, "right")!;
+    expect(open.x + open.width).toBe(680);
+  });
+
   it("reaches from the edge down to the birth bubble", () => {
     const box = targetBox(BIRTH, 680)!;
     expect(box.y).toBe(0);

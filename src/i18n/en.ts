@@ -2,6 +2,14 @@
 import type { Messages } from "./index";
 
 export const en: Messages = {
+  workflow: {
+    followScreen: "Follow the active window",
+    followScreenHint: "Move Quiera to the display where you are working.",
+    screenAnchor: "Placement on each display",
+    left: "Top left",
+    center: "Top center",
+    right: "Top right",
+  },
   tabs: {
     performance: "Performance",
     playing: "Playing",

@@ -86,6 +86,8 @@ pub struct General {
     pub start_with_windows: bool,
     /// The monitor's name; None for the primary monitor.
     pub screen: Option<String>,
+    pub follow_active_window: bool,
+    pub screen_anchors: std::collections::BTreeMap<String, ScreenAnchor>,
     pub hide_in_fullscreen: bool,
     /// Opens the panel on hover; otherwise on click.
     pub open_on_hover: bool,
@@ -99,6 +101,15 @@ pub struct General {
     /// Looks for a new version now and then (GitHub releases).
     pub check_updates: bool,
     pub language: Language,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ScreenAnchor {
+    Left,
+    #[default]
+    Center,
+    Right,
 }
 
 /// The interface's language.
@@ -117,6 +128,8 @@ impl Default for General {
         Self {
             start_with_windows: false,
             screen: None,
+            follow_active_window: false,
+            screen_anchors: Default::default(),
             hide_in_fullscreen: true,
             open_on_hover: true,
             pass_through: true,
@@ -372,6 +385,15 @@ impl Settings {
 }
 
 static SETTINGS: LazyLock<RwLock<Settings>> = LazyLock::new(RwLock::default);
+
+#[cfg(windows)]
+pub(crate) fn follows_active_window() -> bool {
+    SETTINGS
+        .read()
+        .unwrap_or_else(|error| error.into_inner())
+        .general
+        .follow_active_window
+}
 /// No settings file at start: Quiera's first launch, which the island
 /// welcomes. The file is written when the welcome ends, so it is said once.
 static FIRST_LAUNCH: AtomicBool = AtomicBool::new(false);

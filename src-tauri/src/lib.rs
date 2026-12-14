@@ -174,6 +174,7 @@ pub fn run() {
             calendar::calendar_refresh,
             calendar::calendar_check,
             island::set_island_region,
+            island::island_anchor,
             island::passthrough::island_pass_through,
             island::island_shortcut_held,
             island::island_shortcut_recording,

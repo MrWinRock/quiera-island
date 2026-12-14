@@ -62,7 +62,11 @@ pub fn foreground_is_fullscreen(island: HWND) -> bool {
             .is_ok_and(|s| s == QUNS_RUNNING_D3D_FULL_SCREEN || s == QUNS_PRESENTATION_MODE);
         let fg = GetForegroundWindow();
         let foreground = (!fg.is_invalid()).then(|| Foreground {
-            covers_monitor: covers_island_monitor(fg, island),
+            covers_monitor: covers_island_monitor(
+                fg,
+                island,
+                crate::settings::follows_active_window(),
+            ),
             zoomed: IsZoomed(fg).as_bool(),
             ignored: is_ignored(fg),
         });
@@ -70,10 +74,40 @@ pub fn foreground_is_fullscreen(island: HWND) -> bool {
     }
 }
 
-unsafe fn covers_island_monitor(fg: HWND, island: HWND) -> bool {
+/// A point on the foreground app's display, excluding shell and Quiera windows.
+pub(crate) fn foreground_monitor_point() -> Option<(i32, i32)> {
+    // SAFETY: read-only window and monitor queries. Handles may become invalid.
     unsafe {
-        let monitor = MonitorFromWindow(island, MONITOR_DEFAULTTONEAREST);
-        if MonitorFromWindow(fg, MONITOR_DEFAULTTONULL) != monitor {
+        let fg = GetForegroundWindow();
+        if fg.is_invalid() || is_ignored(fg) {
+            return None;
+        }
+        let monitor = MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST);
+        let mut info = MONITORINFO {
+            cbSize: size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        GetMonitorInfoW(monitor, &mut info)
+            .as_bool()
+            .then_some((info.rcMonitor.left, info.rcMonitor.top))
+    }
+}
+
+pub(super) fn foreground_on_other_display(island: HWND) -> bool {
+    // SAFETY: read-only window and monitor queries. Ignore shell and Quiera windows.
+    unsafe {
+        let foreground = GetForegroundWindow();
+        !foreground.is_invalid()
+            && !is_ignored(foreground)
+            && MonitorFromWindow(foreground, MONITOR_DEFAULTTONEAREST)
+                != MonitorFromWindow(island, MONITOR_DEFAULTTONEAREST)
+    }
+}
+
+unsafe fn covers_island_monitor(fg: HWND, island: HWND, follows: bool) -> bool {
+    unsafe {
+        let monitor = MonitorFromWindow(fg, MONITOR_DEFAULTTONULL);
+        if !follows && monitor != MonitorFromWindow(island, MONITOR_DEFAULTTONEAREST) {
             return false;
         }
         let mut info = MONITORINFO {

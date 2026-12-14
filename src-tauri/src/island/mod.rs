@@ -6,7 +6,7 @@ pub mod geometry;
 pub mod passthrough;
 
 use geometry::{LogicalRect, PhysRect, island_window_rect, region_to_physical};
-use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
 
 use crate::platform;
 
@@ -20,6 +20,8 @@ const LOGICAL_SIZE: (f64, f64) = (680.0, 380.0);
 
 /// The frontend sends a handful of rectangles; anything beyond this is a bug.
 const MAX_REGION_RECTS: usize = 16;
+static ANCHOR: std::sync::Mutex<crate::settings::ScreenAnchor> =
+    std::sync::Mutex::new(crate::settings::ScreenAnchor::Center);
 
 /// Places the island window, applies its native styles and shows it.
 pub fn setup(handle: &AppHandle) -> tauri::Result<()> {
@@ -35,12 +37,26 @@ pub fn setup(handle: &AppHandle) -> tauri::Result<()> {
 
 /// The monitor the settings name, or the primary one (also when the named
 /// one is unplugged).
-fn chosen_monitor(window: &WebviewWindow) -> tauri::Result<Option<tauri::Monitor>> {
-    if let Some(name) = crate::settings::get().general.screen {
+fn chosen_monitor(
+    window: &WebviewWindow,
+    general: &crate::settings::General,
+) -> tauri::Result<Option<tauri::Monitor>> {
+    #[cfg(windows)]
+    if general.follow_active_window {
+        if let Some((x, y)) = platform::foreground_monitor_point() {
+            let target = window.monitor_from_point(f64::from(x), f64::from(y))?;
+            if target.is_some() {
+                return Ok(target);
+            }
+        } else if let Ok(Some(current)) = window.current_monitor() {
+            return Ok(Some(current));
+        }
+    }
+    if let Some(name) = &general.screen {
         let named = window
             .available_monitors()?
             .into_iter()
-            .find(|m| m.name().is_some_and(|n| *n == name));
+            .find(|m| m.name() == Some(name));
         if named.is_some() {
             return Ok(named);
         }
@@ -50,11 +66,17 @@ fn chosen_monitor(window: &WebviewWindow) -> tauri::Result<Option<tauri::Monitor
 
 /// Moves and sizes the window for the chosen monitor's current scale.
 pub fn place(window: &WebviewWindow) -> tauri::Result<()> {
-    let Some(monitor) = chosen_monitor(window)? else {
+    let general = crate::settings::get().general;
+    let Some(monitor) = chosen_monitor(window, &general)? else {
         log::warn!("no monitor; island left where it is");
         return Ok(());
     };
     let (pos, size) = (monitor.position(), monitor.size());
+    let anchor = monitor
+        .name()
+        .and_then(|name| general.screen_anchors.get(name))
+        .copied()
+        .unwrap_or_default();
     let rect = island_window_rect(
         PhysRect {
             x: pos.x,
@@ -64,16 +86,35 @@ pub fn place(window: &WebviewWindow) -> tauri::Result<()> {
         },
         monitor.scale_factor(),
         LOGICAL_SIZE,
+        anchor,
     );
-    window.set_size(PhysicalSize::new(rect.width as u32, rect.height as u32))?;
-    window.set_position(PhysicalPosition::new(rect.x, rect.y))?;
+    let size = PhysicalSize::new(rect.width as u32, rect.height as u32);
+    let position = PhysicalPosition::new(rect.x, rect.y);
+    if window.outer_size().ok() != Some(size) {
+        window.set_size(size)?;
+    }
+    if window.outer_position().ok() != Some(position) {
+        window.set_position(position)?;
+    }
     passthrough::remember_origin(rect.x, rect.y);
+    let previous = {
+        let mut current = ANCHOR.lock().unwrap_or_else(|error| error.into_inner());
+        std::mem::replace(&mut *current, anchor)
+    };
+    if previous != anchor {
+        let _ = window.emit("island://anchor", anchor);
+    }
     log::info!(
         "island placed at {:?} (scale {})",
         rect,
         monitor.scale_factor()
     );
     Ok(())
+}
+
+#[tauri::command]
+pub fn island_anchor() -> crate::settings::ScreenAnchor {
+    *ANCHOR.lock().unwrap_or_else(|error| error.into_inner())
 }
 
 /// The island's shortcut shows and hides it (over a game in fullscreen,

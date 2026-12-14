@@ -225,7 +225,9 @@ function General({ settings, save }: { settings: Settings; save: ReturnType<type
   useEffect(() => {
     getMonitors().then(setMonitors).catch(ignore);
   }, []);
-  const t = useT().settings.general;
+  const messages = useT();
+  const t = messages.settings.general;
+  const w = messages.workflow;
   const g = settings.general;
   const set = (patch: Partial<Settings["general"]>) => save((s) => ({ ...s, general: { ...s.general, ...patch } }));
   return (
@@ -246,7 +248,7 @@ function General({ settings, save }: { settings: Settings; save: ReturnType<type
           />
         </Row>
         <Row title={t.screen} description={t.screenHint}>
-          <select className="select" value={g.screen ?? ""} onChange={(e) => set({ screen: e.target.value || null })}>
+          <select aria-label={t.screen} className="select" value={g.screen ?? ""} onChange={(e) => set({ screen: e.target.value || null })}>
             <option value="">{t.primaryScreen}</option>
             {monitors.map((m) => (
               <option key={m.name} value={m.name}>
@@ -256,7 +258,29 @@ function General({ settings, save }: { settings: Settings; save: ReturnType<type
             ))}
           </select>
         </Row>
+        <Row title={w.followScreen} description={w.followScreenHint}>
+          <Toggle label={w.followScreen} on={g.followActiveWindow} onChange={(on) => set({ followActiveWindow: on })} />
+        </Row>
       </Group>
+      {monitors.length > 0 && <Group title={w.screenAnchor}>
+        {monitors.map((m) => (
+          <Row key={m.name} title={`${m.primary ? t.primary : ""}${m.width} × ${m.height}`}>
+            <select
+              aria-label={`${w.screenAnchor} (${m.name})`}
+              className="select"
+              value={g.screenAnchors[m.name] ?? "center"}
+              onChange={(e) => {
+                const anchor = e.target.value as "left" | "center" | "right";
+                save((s) => ({ ...s, general: { ...s.general, screenAnchors: { ...s.general.screenAnchors, [m.name]: anchor } } }));
+              }}
+            >
+              <option value="left">{w.left}</option>
+              <option value="center">{w.center}</option>
+              <option value="right">{w.right}</option>
+            </select>
+          </Row>
+        ))}
+      </Group>}
       <Group title={t.behaviour}>
         <Row title={t.hover} description={t.hoverHint}>
           <Toggle label={t.hover} on={g.openOnHover} onChange={(on) => set({ openOnHover: on })} />

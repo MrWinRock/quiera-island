@@ -2,6 +2,7 @@
 //! the frontend's region rectangles map to physical pixels. No OS calls, so
 //! everything here is unit-tested on every platform.
 
+use crate::settings::ScreenAnchor;
 use serde::Deserialize;
 
 /// A rectangle in physical (device) pixels.
@@ -24,11 +25,22 @@ pub struct LogicalRect {
 
 /// The island window's rectangle on a monitor: `logical_size` scaled to the
 /// monitor, centered horizontally and hanging from the monitor's top edge.
-pub fn island_window_rect(monitor: PhysRect, scale: f64, logical_size: (f64, f64)) -> PhysRect {
+pub fn island_window_rect(
+    monitor: PhysRect,
+    scale: f64,
+    logical_size: (f64, f64),
+    anchor: ScreenAnchor,
+) -> PhysRect {
     let width = (logical_size.0 * scale).round() as i32;
     let height = (logical_size.1 * scale).round() as i32;
+    let remaining = monitor.width - width;
+    let offset = match anchor {
+        ScreenAnchor::Left => 0,
+        ScreenAnchor::Center => remaining / 2,
+        ScreenAnchor::Right => remaining,
+    };
     PhysRect {
-        x: monitor.x + (monitor.width - width) / 2,
+        x: monitor.x + offset,
         y: monitor.y,
         width,
         height,
@@ -87,14 +99,15 @@ mod tests {
 
     #[test]
     fn centers_on_a_1080p_monitor_at_100_percent() {
-        let r = island_window_rect(monitor(0, 0, 1920, 1080), 1.0, SIZE);
+        let r = island_window_rect(monitor(0, 0, 1920, 1080), 1.0, SIZE, ScreenAnchor::Center);
         assert_eq!(r, monitor(620, 0, 680, 380));
     }
 
     #[test]
     fn scales_the_window_with_the_monitor() {
         for (scale, width, height) in [(1.25, 850, 475), (1.5, 1020, 570), (1.75, 1190, 665)] {
-            let r = island_window_rect(monitor(0, 0, 2560, 1440), scale, SIZE);
+            let r =
+                island_window_rect(monitor(0, 0, 2560, 1440), scale, SIZE, ScreenAnchor::Center);
             assert_eq!((r.width, r.height), (width, height), "scale {scale}");
             assert_eq!(r.x, (2560 - width) / 2, "scale {scale}");
             assert_eq!(r.y, 0);
@@ -103,7 +116,12 @@ mod tests {
 
     #[test]
     fn follows_monitors_left_of_and_above_the_primary() {
-        let r = island_window_rect(monitor(-1920, -300, 1920, 1080), 1.0, SIZE);
+        let r = island_window_rect(
+            monitor(-1920, -300, 1920, 1080),
+            1.0,
+            SIZE,
+            ScreenAnchor::Center,
+        );
         assert_eq!(r, monitor(-1920 + 620, -300, 680, 380));
     }
 

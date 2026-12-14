@@ -25,7 +25,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::w;
 
-use super::fullscreen::foreground_is_fullscreen;
+use super::fullscreen::{foreground_is_fullscreen, foreground_on_other_display};
 use super::island::{island_hwnd, reassert_topmost};
 use crate::platform::SystemEvent;
 
@@ -150,6 +150,9 @@ fn check_fullscreen() -> bool {
     let Some(island) = island_hwnd() else {
         return false;
     };
+    if crate::settings::follows_active_window() && foreground_on_other_display(island) {
+        emit(SystemEvent::ForegroundDisplayChanged);
+    }
     let now = foreground_is_fullscreen(island);
     let Some((window, reported, pending)) =
         WATCH.with_borrow(|w| w.as_ref().map(|w| (w.window, w.fullscreen, w.pending)))

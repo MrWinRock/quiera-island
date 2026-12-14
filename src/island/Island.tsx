@@ -37,7 +37,8 @@ import { launcherSize } from "../modules/launcher/search";
 import { onLauncher } from "../ipc/launcher";
 import { SYSTEM_PEEK_PREFIX, useSystemPeek, useSystemPeeks } from "../modules/system/store";
 import { SystemPeekView, systemPeekSize } from "../modules/system/SystemPeekView";
-import { onIslandNear, onIslandRest, onIslandToggle, setIslandMemory, setIslandPassThrough, type RegionRect } from "../ipc/island";
+import { getIslandAnchor, onIslandAnchor, onIslandNear, onIslandRest, onIslandToggle, setIslandMemory, setIslandPassThrough, type RegionRect } from "../ipc/island";
+import type { ScreenAnchor } from "../ipc/settings";
 import { useIslandRegion } from "./region";
 import { useSettings } from "../settings/store";
 import { startWelcome, useWelcome } from "../modules/welcome/store";
@@ -608,7 +609,19 @@ export function Island() {
   const viewSize = targetFor(surface, false, size);
   const tabOffset = showTabs ? TAB_BAR_HEIGHT : 0;
 
-  const islandBox = targetBox(risen ? target : BIRTH, window.innerWidth);
+  const [anchor, setAnchor] = useState<ScreenAnchor>("center");
+  useEffect(() => {
+    let live = true;
+    let heard = false;
+    let stop: (() => void) | undefined;
+    onIslandAnchor((next) => { if (live) { heard = true; setAnchor(next); } }).then((unlisten) => {
+      if (!live) { unlisten(); return; }
+      stop = unlisten;
+      return getIslandAnchor().then((initial) => { if (live && !heard) setAnchor(initial); });
+    }).catch(() => {});
+    return () => { live = false; stop?.(); };
+  }, []);
+  const islandBox = targetBox(risen ? target : BIRTH, window.innerWidth, 2, anchor);
   useIslandRegion(islandBox ? [islandBox, ...debugRects] : debugRects, REGION_HOLD_MS);
 
   const view = viewFor(
@@ -634,7 +647,7 @@ export function Island() {
   const ease = [0.33, 1, 0.68, 1] as const;
 
   return (
-    <div className="island-stage">
+    <div className="island-stage" data-anchor={anchor}>
       <IslandShell
         key={birth}
         target={target}

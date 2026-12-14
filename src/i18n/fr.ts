@@ -1,5 +1,13 @@
 /** French: the source of every text in the interface (see `./index.ts`). */
 export const fr = {
+  workflow: {
+    followScreen: "Suivre la fenêtre active",
+    followScreenHint: "Déplace Quiera vers l’écran où tu travailles.",
+    screenAnchor: "Position sur chaque écran",
+    left: "En haut à gauche",
+    center: "En haut au centre",
+    right: "En haut à droite",
+  },
   tabs: {
     performance: "Performances",
     playing: "Lecture",

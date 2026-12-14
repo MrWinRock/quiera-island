@@ -7,6 +7,9 @@
   pointer-events: none;
 }
 
+.island-stage[data-anchor="left"] { justify-content: flex-start; padding-inline-start: 2px; }
+.island-stage[data-anchor="right"] { justify-content: flex-end; padding-inline-end: 2px; }
+
 .island {
   position: relative;
   flex: none;

@@ -3,6 +3,7 @@
  * docs/02-decisions-design-fonctionnalites.md §3.4.
  */
 import type { Surface } from "../machine/island-machine";
+import type { ScreenAnchor } from "../ipc/settings";
 import { FLARE, silhouetteWidth } from "./shell";
 
 export interface ShellTarget {
@@ -85,12 +86,12 @@ export interface Box {
  * its bottom (so a shape travelling up from below stays inside), centered in
  * the window, padded for antialiasing. Null when it is entirely off screen.
  */
-export function targetBox(t: ShellTarget, windowWidth: number, pad = 2): Box | null {
+export function targetBox(t: ShellTarget, windowWidth: number, pad = 2, anchor: ScreenAnchor = "center"): Box | null {
   const bottom = t.y + t.height;
   if (bottom <= 0) return null;
   const width = silhouetteWidth(t.width) + 2 * pad;
   return {
-    x: Math.floor((windowWidth - width) / 2),
+    x: anchor === "left" ? 0 : Math.floor((windowWidth - width) / (anchor === "center" ? 2 : 1)),
     y: 0,
     width: Math.ceil(width),
     height: Math.ceil(bottom + pad),

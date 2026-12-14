@@ -19,6 +19,7 @@ export const SHORTCUTS: Shortcut[] = ["Alt+Espace", "Ctrl+Alt+Espace", "Ctrl+Maj
 
 /** The interface's language: Windows' display language, or one chosen. */
 export type Language = "system" | "fr" | "en";
+export type ScreenAnchor = "left" | "center" | "right";
 
 /** Mirrors `Settings` in `src-tauri/src/settings.rs`. */
 export interface Settings {
@@ -27,6 +28,8 @@ export interface Settings {
     startWithWindows: boolean;
     /** A monitor's name; null for the primary monitor. */
     screen: string | null;
+    followActiveWindow: boolean;
+    screenAnchors: Record<string, ScreenAnchor>;
     hideInFullscreen: boolean;
     openOnHover: boolean;
     /** Closed, the island lets clicks go to the window under it; it opens when the pointer rests on it. */
@@ -63,7 +66,7 @@ export interface Monitor {
 /** The defaults, as the backend has them, until it answers. */
 export const DEFAULT_SETTINGS: Settings = {
   version: 1,
-  general: { startWithWindows: false, screen: null, hideInFullscreen: true, openOnHover: true, passThrough: true, islandShortcut: { ctrl: true, alt: true, shift: false, win: false, key: 0x49, label: "Ctrl+Alt+I", double: false }, motion: "system", checkUpdates: true, language: "system" },
+  general: { startWithWindows: false, screen: null, followActiveWindow: false, screenAnchors: {}, hideInFullscreen: true, openOnHover: true, passThrough: true, islandShortcut: { ctrl: true, alt: true, shift: false, win: false, key: 0x49, label: "Ctrl+Alt+I", double: false }, motion: "system", checkUpdates: true, language: "system" },
   tabs: { order: [], hidden: [] },
   performance: { pin: null },
   calendar: { links: [], remindMinutes: 10 },

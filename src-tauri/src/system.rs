@@ -11,6 +11,8 @@ use crate::platform::{self, SystemEvent};
 
 /// Latest fullscreen state, for a frontend that starts (or reloads) late.
 static FULLSCREEN: AtomicBool = AtomicBool::new(false);
+#[cfg(windows)]
+static MOVE_QUEUED: AtomicBool = AtomicBool::new(false);
 
 pub const FULLSCREEN_EVENT: &str = "system://fullscreen";
 
@@ -25,6 +27,25 @@ pub fn start(handle: &AppHandle) {
     platform::start_system_watch(move |event| {
         log::info!("system: {event:?}");
         match event {
+            #[cfg(windows)]
+            SystemEvent::ForegroundDisplayChanged => {
+                if MOVE_QUEUED.swap(true, Ordering::Relaxed) {
+                    return;
+                }
+                let main = handle.clone();
+                let queued = handle.run_on_main_thread(move || {
+                    MOVE_QUEUED.store(false, Ordering::Relaxed);
+                    if crate::settings::follows_active_window()
+                        && let Some(window) = main.get_webview_window(island::LABEL)
+                        && let Err(error) = island::place(&window)
+                    {
+                        log::warn!("could not follow the active display: {error}");
+                    }
+                });
+                if queued.is_err() {
+                    MOVE_QUEUED.store(false, Ordering::Relaxed);
+                }
+            }
             SystemEvent::Fullscreen(on) => {
                 FULLSCREEN.store(on, Ordering::Relaxed);
                 if let Err(e) = handle.emit(FULLSCREEN_EVENT, on) {
