@@ -13,7 +13,6 @@ mod file_drop;
 mod fullscreen;
 mod island;
 mod key_tap;
-mod language;
 mod launcher;
 mod media;
 mod network;
@@ -47,7 +46,6 @@ pub use island::reassert_topmost as raise_island;
 pub use island::{
     pointer, prepare_island_window, set_island_click_through, set_island_region, show_island_window,
 };
-pub use language::system_prefers_french;
 pub(crate) use launcher::start_workflow_hotkeys;
 pub use launcher::{
     fixed_drives, focus_island, island_has_focus, list_apps, on_island_hotkey, restore_focus,

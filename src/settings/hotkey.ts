@@ -40,19 +40,19 @@ const isFunctionKey = (vk: number) => vk >= 0x70 && vk <= 0x87;
 const NAMED: Record<number, string> = {
   0x08: "⌫",
   0x09: "Tab",
-  0x0d: "Entrée",
+  0x0d: "Enter",
   0x13: "Pause",
   0x21: "Page↑",
   0x22: "Page↓",
-  0x23: "Fin",
-  0x24: "Début",
+  0x23: "End",
+  0x24: "Home",
   0x25: "←",
   0x26: "↑",
   0x27: "→",
   0x28: "↓",
-  0x2d: "Inser",
-  0x2e: "Suppr",
-  0x91: "Arrêt défil",
+  0x2d: "Insert",
+  0x2e: "Delete",
+  0x91: "Scroll Lock",
 };
 
 /** The name of a key from its code: letters and digits as on the key. */
@@ -135,6 +135,7 @@ export function hotkeyLabel(hotkey: Hotkey, names: KeyNames): string {
   if (!hotkey.key) return names.none;
   // Recorded in another language: Shift and Space in this one's words.
   const label = hotkey.label
+    .replace(/[^+]+$/, (key) => NAMED[hotkey.key] ?? key)
     .replace(/^((?:[^+]+\+)*)(Maj|Shift)(\+|$)/, `$1${names.shift}$3`)
     .replace(/(Espace|Space)$/, names.space);
   return hotkey.double ? `${label} ${names.twice}` : label;

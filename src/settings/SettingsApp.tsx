@@ -1,3 +1,5 @@
+import { themes, themeStyle } from "./theme";
+import { DEFAULT_SETTINGS, type Theme } from "../ipc/settings";
 import { matchesSection } from "./search";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion, Reorder } from "motion/react";
@@ -21,10 +23,11 @@ import { tabFace } from "../island/TabBar";
 const ignore = () => {};
 const REPO = "https://github.com/MrWinRock/quiera-island";
 
-type Section = "general" | "tabs" | "calendar" | "agents" | "launcher" | "media" | "notifications" | "clipboard" | "peeks" | "about";
+type Section = "appearance" | "general" | "tabs" | "calendar" | "agents" | "launcher" | "media" | "notifications" | "clipboard" | "peeks" | "about";
 
 const SECTIONS: { id: Section; icon: ReactNode }[] = [
   { id: "general", icon: <Icon d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM4 12h2m12 0h2M12 4v2m0 12v2M6.3 6.3l1.4 1.4m8.6 8.6 1.4 1.4m0-11.4-1.4 1.4m-8.6 8.6-1.4 1.4" /> },
+  { id: "appearance", icon: <Icon d="M12 3a9 9 0 1 0 0 18h1a2 2 0 0 0 1.6-3.2 2 2 0 0 1 1.6-3.2H18c4.8 0 4-11.6-6-11.6ZM7 12h.3M10 8h.3M15 8h.3M18 11h.3" /> },
   { id: "tabs", icon: <Icon d="M3 9.5h18M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Zm2.5 2.2h3m2 0h3" /> },
   { id: "calendar", icon: <Icon d="M5 5.5h14a1.5 1.5 0 0 1 1.5 1.5v12A1.5 1.5 0 0 1 19 20.5H5A1.5 1.5 0 0 1 3.5 19V7A1.5 1.5 0 0 1 5 5.5Zm-1.5 5h17M8 3.5v4m8-4v4" /> },
   { id: "agents", icon: <Icon d="M12 3c.6 4.6 3.4 7.4 8 8-4.6.6-7.4 3.4-8 8-.6-4.6-3.4-7.4-8-8 4.6-.6 7.4-3.4 8-8Z" /> },
@@ -121,7 +124,7 @@ const NO_HOTKEY: Hotkey = { ctrl: false, alt: false, shift: false, win: false, k
 function ShortcutRecorder({ value, onChange }: { value: Hotkey; onChange(hotkey: Hotkey): void }) {
   const messages = useT();
   const t = messages.settings.general;
-  const names = { shift: messages.shortcut("Maj"), space: messages.shortcut("Espace"), none: t.noShortcut, twice: t.twice };
+  const names = { shift: "Shift", space: "Space", none: t.noShortcut, twice: t.twice };
   const [recording, setRecording] = useState(false);
   const [pending, setPending] = useState("");
   const [warning, setWarning] = useState<string | null>(null);
@@ -221,6 +224,60 @@ function ShortcutRecorder({ value, onChange }: { value: Hotkey; onChange(hotkey:
   );
 }
 
+function Appearance({ settings, save }: { settings: Settings; save: ReturnType<typeof useSave>["save"] }) {
+  const t = useT().settings.appearance;
+  const g = settings.general;
+  const set = (patch: Partial<Settings["general"]>) =>
+    save((s) => ({ ...s, general: { ...s.general, ...patch } }));
+  const defaults = DEFAULT_SETTINGS.general;
+  const colors = Object.values(themes);
+  return (
+    <>
+      <section className="theme-presets" aria-label={t.theme}>
+        {(Object.keys(themes) as Theme[]).map((id) => (
+          <button key={id} type="button" aria-pressed={id === g.theme}
+            onClick={() => set({ theme: id, accent: "" })}>
+            <span className="theme-preview" aria-hidden="true"
+              style={themeStyle({ ...g, theme: id, accent: id === g.theme ? g.accent : "" })}>
+              <span className="theme-mini"><i /><i /><i /></span>
+            </span>
+            {themes[id].name}
+          </button>
+        ))}
+      </section>
+      <Group>
+        <Row title={t.accent}>
+          <div className="theme-colors">
+            {colors.map(({ name, accent: color }) => (
+              <button key={color} style={{ background: color }} aria-label={name + " accent"} title={name + " · " + color}
+                aria-pressed={(g.accent || themes[g.theme].accent) === color}
+                onClick={() => set({ accent: color })} />
+            ))}
+            <label className="custom-accent" title={g.accent || "Custom color"}
+              style={g.accent && !colors.some((c) => c.accent === g.accent) ? { background: g.accent, outline: "2px solid white", outlineOffset: 2 } : undefined}>
+              <input type="color" aria-label="Custom color" defaultValue={g.accent || themes[g.theme].accent}
+                key={g.theme + g.accent} ref={(input) => {
+                  if (input) input.onchange = () => set({ accent: input.value });
+                }} />
+            </label>
+          </div>
+        </Row>
+        <Row title={t.opacity}>
+          <Choice value={String(g.opacity)} options={[80, 90, 100].map((n) => ({ value: String(n), label: n + "%" }))}
+            onChange={(v) => set({ opacity: Number(v) })} />
+        </Row>
+        <Row title={t.fps} description="Progress and synced lyrics follow your display up to this limit. Lower rates save power.">
+          <Choice value={String(g.mediaFps)} options={[30, 60, 120].map((n) => ({ value: String(n), label: n + " FPS" }))}
+            onChange={(v) => set({ mediaFps: Number(v) as typeof g.mediaFps })} />
+        </Row>
+      </Group>
+      <button className="button" onClick={() => set({
+        theme: defaults.theme, accent: defaults.accent, opacity: defaults.opacity, mediaFps: defaults.mediaFps,
+      })}>{t.reset}</button>
+    </>
+  );
+}
+
 function General({ settings, save }: { settings: Settings; save: ReturnType<typeof useSave>["save"] }) {
   const [monitors, setMonitors] = useState<Monitor[]>([]);
   useEffect(() => {
@@ -236,17 +293,6 @@ function General({ settings, save }: { settings: Settings; save: ReturnType<type
       <Group>
         <Row title={t.startup} description={t.startupHint}>
           <Toggle label={t.startupLabel} on={g.startWithWindows} onChange={(on) => set({ startWithWindows: on })} />
-        </Row>
-        <Row title={t.language} description={t.languageHint}>
-          <Choice
-            value={g.language}
-            onChange={(language) => set({ language })}
-            options={[
-              { value: "system", label: t.languages.system },
-              { value: "fr", label: t.languages.fr },
-              { value: "en", label: t.languages.en },
-            ]}
-          />
         </Row>
         <Row title={t.screen} description={t.screenHint}>
           <select aria-label={t.screen} className="select" value={g.screen ?? ""} onChange={(e) => set({ screen: e.target.value || null })}>
@@ -1022,13 +1068,12 @@ export function SettingsApp() {
     };
   }, []);
   const t = useT().settings;
-  // The window's title follows the language.
   useEffect(() => {
     document.title = t.windowTitle;
   }, [t.windowTitle]);
 
   return (
-    <div className="window">
+    <div className="window" style={themeStyle(settings.general)}>
       <TitleBar title="Quiera" />
       <div className="app">
       <nav className="nav">
@@ -1064,6 +1109,7 @@ export function SettingsApp() {
           <motion.div key={section} className="page" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.16 }}>
             {section !== "about" && <h1 className="page-title">{t.sections[section]}</h1>}
             {section === "general" && <General settings={settings} save={save} />}
+            {section === "appearance" && <Appearance settings={settings} save={save} />}
             {section === "tabs" && <Tabs settings={settings} save={save} />}
             {section === "calendar" && <Calendar settings={settings} save={save} />}
             {section === "agents" && <Agents settings={settings} save={save} />}

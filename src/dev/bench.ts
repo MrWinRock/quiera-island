@@ -10,6 +10,7 @@ import type { IslandEvent } from "../machine/island-machine";
 
 export interface FrameStats {
   frames: number;
+  fps: number;
   meanMs: number;
   maxMs: number;
   over20ms: number;
@@ -17,9 +18,11 @@ export interface FrameStats {
 
 export function frameStats(timestamps: number[]): FrameStats {
   const gaps = timestamps.slice(1).map((t, i) => t - timestamps[i]);
-  if (gaps.length === 0) return { frames: timestamps.length, meanMs: 0, maxMs: 0, over20ms: 0 };
+  if (gaps.length === 0) return { frames: timestamps.length, fps: 0, meanMs: 0, maxMs: 0, over20ms: 0 };
+  const elapsed = timestamps[timestamps.length - 1] - timestamps[0];
   return {
     frames: timestamps.length,
+    fps: elapsed > 0 ? round(gaps.length * 1000 / elapsed) : 0,
     meanMs: round(gaps.reduce((a, b) => a + b, 0) / gaps.length),
     maxMs: round(Math.max(...gaps)),
     over20ms: gaps.filter((g) => g > 20).length,

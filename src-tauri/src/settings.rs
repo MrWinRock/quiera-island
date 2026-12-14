@@ -100,7 +100,10 @@ pub struct General {
     pub motion: Motion,
     /// Looks for a new version now and then (GitHub releases).
     pub check_updates: bool,
-    pub language: Language,
+    pub theme: Theme,
+    pub accent: String,
+    pub opacity: u8,
+    pub media_fps: u8,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -112,15 +115,16 @@ pub enum ScreenAnchor {
     Right,
 }
 
-/// The interface's language.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
-pub enum Language {
-    /// Windows' display language: French for French, English otherwise.
+pub enum Theme {
+    Ocean,
+    Forest,
+    Ember,
+    Graphite,
     #[default]
-    System,
-    Fr,
-    En,
+    #[serde(other)]
+    Midnight,
 }
 
 impl Default for General {
@@ -136,7 +140,10 @@ impl Default for General {
             island_shortcut: Hotkey::default(),
             motion: Motion::System,
             check_updates: true,
-            language: Language::System,
+            theme: Theme::Midnight,
+            accent: String::new(),
+            opacity: 100,
+            media_fps: 120,
         }
     }
 }
@@ -145,11 +152,11 @@ impl Default for General {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 pub enum Shortcut {
     #[default]
-    #[serde(rename = "Alt+Espace")]
+    #[serde(rename = "Alt+Space", alias = "Alt+Espace")]
     AltSpace,
-    #[serde(rename = "Ctrl+Alt+Espace")]
+    #[serde(rename = "Ctrl+Alt+Space", alias = "Ctrl+Alt+Espace")]
     CtrlAltSpace,
-    #[serde(rename = "Ctrl+Maj+Espace")]
+    #[serde(rename = "Ctrl+Shift+Space", alias = "Ctrl+Maj+Espace")]
     CtrlShiftSpace,
     #[serde(rename = "Alt+Q")]
     AltQ,
@@ -479,7 +486,7 @@ pub fn open_window_at(app: &AppHandle, section: Option<&str>) {
         None => "settings.html".to_owned(),
     };
     let built = tauri::WebviewWindowBuilder::new(app, WINDOW, tauri::WebviewUrl::App(page.into()))
-        .title(crate::i18n::tr("Réglages de Quiera", "Quiera settings"))
+        .title("Quiera settings")
         .inner_size(780.0, 560.0)
         .min_inner_size(680.0, 460.0)
         .theme(Some(tauri::Theme::Dark))
@@ -588,6 +595,24 @@ mod tests {
     }
 
     #[test]
+    fn migrates_language_and_persists_appearance() {
+        let mut general: General =
+            serde_json::from_str(r#"{"language":"fr","openOnHover":false}"#).unwrap();
+        assert!(!general.open_on_hover);
+        assert_eq!(general.media_fps, 120);
+        general.theme = Theme::Forest;
+        general.accent = "#80ff80".into();
+        general.opacity = 89;
+        general.media_fps = 60;
+        let saved = serde_json::to_string(&general).unwrap();
+        assert!(!saved.contains("language"));
+        let old: Shortcut = serde_json::from_str(r#""Ctrl+Maj+Espace""#).unwrap();
+        assert_eq!(old, Shortcut::CtrlShiftSpace);
+        assert_eq!(serde_json::to_string(&old).unwrap(), r#""Ctrl+Shift+Space""#);
+        assert_eq!(serde_json::from_str::<General>(&saved).unwrap(), general);
+    }
+
+    #[test]
     fn defaults_without_a_file() {
         assert_eq!(read(&temp("none")), Settings::default());
     }
@@ -635,7 +660,7 @@ mod tests {
     #[test]
     fn writes_what_people_read() {
         let json = serde_json::to_value(Settings::default()).unwrap();
-        assert_eq!(json["launcher"]["shortcut"], "Alt+Espace");
+        assert_eq!(json["launcher"]["shortcut"], "Alt+Space");
         assert_eq!(json["general"]["motion"], "system");
         assert_eq!(json["media"]["lyricsOffsetMs"], 0);
     }

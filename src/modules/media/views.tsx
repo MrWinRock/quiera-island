@@ -30,6 +30,8 @@ import { Marquee } from "./Marquee";
 import { formatRemaining, formatTime, positionAt, trackKey } from "./progress";
 import { markMediaSkip, setOptimisticPlaying, setOptimisticRepeat, setOptimisticShuffle, useMedia } from "./store";
 import { useT } from "../../i18n";
+import { frameCadence } from "./cadence";
+import { useSettings } from "../../settings/store";
 import "./media.css";
 
 const ignore = () => {};
@@ -54,30 +56,25 @@ export function mediaSize(
   return undefined;
 }
 
-/** Playback clock updates, at most this often. */
-const CLOCK_INTERVAL_MS = 1000 / 30;
-
-/**
- * Playback position in ms as a motion value, advanced up to 30 times a second while
- * playing (no React render per frame).
- */
+/** Drive the progress transform and lyric clock without rendering React on every frame. */
 function usePlaybackClock(state: MediaState): MotionValue<number> {
+  const fps = useSettings().general.mediaFps;
   const clock = useMotionValue(positionAt(state, Date.now()) ?? 0);
   useEffect(() => {
-    let frame = 0;
-    let last = 0;
-    const tick = (now: number = performance.now()) => {
-      // 30 updates a second follow words and the progress bar closely
-      // enough; every frame of a fast screen would only cost redraws.
-      if (now - last >= CLOCK_INTERVAL_MS) {
-        last = now;
-        clock.set(positionAt(state, Date.now()) ?? 0);
+    clock.set(positionAt(state, Date.now()) ?? 0);
+    if (!state.playing || state.positionMs === null || state.positionAt <= 0) return;
+    const due = frameCadence(fps);
+    const tick = (now: number) => {
+      if (due(now)) {
+        const position = positionAt(state, Date.now()) ?? 0;
+        clock.set(position);
+        if (state.durationMs !== null && position >= state.durationMs) return;
       }
-      if (state.playing) frame = requestAnimationFrame(tick);
+      frame = requestAnimationFrame(tick);
     };
-    tick();
+    let frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [state, clock]);
+  }, [state, clock, fps]);
   return clock;
 }
 

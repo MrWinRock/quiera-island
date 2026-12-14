@@ -101,11 +101,7 @@ pub fn may_decide(id: u64, decision: Decision) -> bool {
 
 /// The answer to a request under `/a/`: its status, type and body. None
 /// when the token is not the linked phone's (or it has expired).
-pub fn route(
-    method: &str,
-    target: &str,
-    french: bool,
-) -> Option<(&'static str, &'static str, String)> {
+pub fn route(method: &str, target: &str) -> Option<(&'static str, &'static str, String)> {
     let path = target.split('?').next().unwrap_or("");
     let mut parts = path.trim_matches('/').split('/');
     if parts.next() != Some("a") {
@@ -125,7 +121,7 @@ pub fn route(
     }
     let json = "application/json; charset=utf-8";
     Some(match (method, parts.next(), parts.next(), parts.next()) {
-        ("GET", None, _, _) => ("200 OK", "text/html; charset=utf-8", page(french)),
+        ("GET", None, _, _) => ("200 OK", "text/html; charset=utf-8", page()),
         ("GET", Some("state"), None, _) => {
             ("200 OK", json, json!({ "waiting": waiting() }).to_string())
         }
@@ -151,8 +147,7 @@ pub fn route(
 
 /// The phone's page: the requests waiting, refreshed every two seconds;
 /// the phone vibrates when one arrives (where the browser lets it).
-fn page(french: bool) -> String {
-    let t = |fr: &'static str, en: &'static str| if french { fr } else { en };
+fn page() -> String {
     format!(
         r#"<!doctype html><html lang="{lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Quiera</title><style>{style}</style></head><body><main><h1>{title}</h1><p class="hint">{hint}</p><div id="list"></div><p id="empty" class="empty">{empty}</p><footer>{footer}</footer></main><script>
 const T={{allow:{allow},deny:{deny},pc:{pc},gone:{gone}}};
@@ -166,25 +161,16 @@ document.getElementById("empty").style.display=data.waiting.length?"none":"block
 if(fresh&&navigator.vibrate)navigator.vibrate([120,60,120]);}}
 refresh();setInterval(refresh,2000);
 </script></body></html>"#,
-        lang = if french { "fr" } else { "en" },
+        lang = "en",
         style = STYLE,
-        title = t("Tes agents IA", "Your AI agents"),
-        hint = t(
-            "Garde cette page ouverte : les demandes de Claude apparaissent ici en direct.",
-            "Keep this page open: Claude's requests show up here live."
-        ),
-        empty = t("Rien en attente.", "Nothing waiting."),
-        footer = t(
-            "Quiera · sur ton Wi-Fi seulement. Les commandes risquées, les questions et les plans se valident sur le PC.",
-            "Quiera · on your Wi-Fi only. Risky commands, questions and plans are answered on the PC."
-        ),
-        allow = json!(t("Autoriser", "Allow")),
-        deny = json!(t("Refuser", "Deny")),
-        pc = json!(t("À valider sur le PC", "Answer on the PC")),
-        gone = json!(t(
-            "Ce lien ne marche plus : refais le QR code dans Quiera.",
-            "This link no longer works: make a new QR code in Quiera."
-        )),
+        title = "Your AI agents",
+        hint = "Keep this page open: Claude's requests show up here live.",
+        empty = "Nothing waiting.",
+        footer = "Quiera · on your Wi-Fi only. Risky commands, questions and plans are answered on the PC.",
+        allow = json!("Allow"),
+        deny = json!("Deny"),
+        pc = json!("Answer on the PC"),
+        gone = json!("This link no longer works: make a new QR code in Quiera."),
     )
 }
 
@@ -201,21 +187,21 @@ mod tests {
             until: Instant::now() + LIFETIME,
         });
         let good = format!("/a/{}", "a".repeat(32));
-        assert_eq!(route("GET", &good, true).unwrap().0, "200 OK");
-        assert!(route("GET", "/a/wrong", true).is_none());
-        assert!(route("GET", "/s/whatever", true).is_none());
+        assert_eq!(route("GET", &good).unwrap().0, "200 OK");
+        assert!(route("GET", "/a/wrong").is_none());
+        assert!(route("GET", "/s/whatever").is_none());
         assert_eq!(
-            route("GET", &format!("{good}/state"), false).unwrap().1,
+            route("GET", &format!("{good}/state")).unwrap().1,
             "application/json; charset=utf-8"
         );
         // Nothing waits: nothing to allow.
         assert!(
-            route("POST", &format!("{good}/allow/7"), false)
+            route("POST", &format!("{good}/allow/7"))
                 .unwrap()
                 .2
                 .contains("false")
         );
         agents_phone_stop();
-        assert!(route("GET", &good, true).is_none());
+        assert!(route("GET", &good).is_none());
     }
 }

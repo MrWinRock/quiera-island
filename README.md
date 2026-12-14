@@ -22,6 +22,10 @@ A Dynamic Island for Windows: an island at the top of your screen for music and 
 
 ## Features
 
+**Appearance**
+
+Open **Settings → Appearance** to choose Midnight, Ocean, Forest, Ember or Graphite. Pick an accent color and set island opacity to 80%, 90% or 100%. Media progress and synced lyrics target 120 FPS by default, subject to display refresh rate and WebView performance. Choose 60 or 30 FPS to reduce power use. The app and installer use English.
+
 **At a glance**
 - **Clock & media**: shows the time at rest and what is playing (Spotify, browsers and any app using Windows media controls), with synced lyrics and a player adapted from Bloom.
 - **Peeks**: short announcements for the charger, a new audio output (with headphone battery when Windows reports it), Caps Lock and volume.

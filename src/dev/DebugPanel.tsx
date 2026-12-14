@@ -60,27 +60,27 @@ export function DebugPanel(p: DebugPanelProps) {
       <div ref={ref} className="debug-panel">
         <div className="debug-state">
           <b>{p.surface}</b>
-          {p.state.hovered && <span>survol</span>}
-          {p.state.peek?.expired && <span>aperçu expiré</span>}
+          {p.state.hovered && <span>hover</span>}
+          {p.state.peek?.expired && <span>expired peek</span>}
           {p.timeScale !== 1 && <span>×{p.timeScale}</span>}
         </div>
         <div className="debug-buttons">
-          <button onClick={() => p.controller.showPeek(`peek-${++peeks.current}`)}>Aperçu</button>
+          <button onClick={() => p.controller.showPeek(`peek-${++peeks.current}`)}>Peek</button>
           <button
             onClick={() =>
               p.dispatch(hasMedia ? { type: "activity.clear", id: MEDIA.id } : { type: "activity.set", activity: MEDIA })
             }
           >
-            {hasMedia ? "Arrêter musique" : "Musique"}
+            {hasMedia ? "Stop music" : "Music"}
           </button>
-          <button onClick={() => p.dispatch({ type: "press" })}>Ouvrir</button>
-          <button onClick={() => p.dispatch({ type: "close" })}>Fermer</button>
+          <button onClick={() => p.dispatch({ type: "press" })}>Open</button>
+          <button onClick={() => p.dispatch({ type: "close" })}>Close</button>
           <button onClick={() => p.dispatch({ type: "visibility", visible: !p.state.visible })}>
-            {p.state.visible ? "Masquer" : "Afficher"}
+            {p.state.visible ? "Hide" : "Show"}
           </button>
-          <button onClick={() => p.onTimeScale(p.timeScale === 1 ? 4 : 1)}>Ralenti</button>
-          <button onClick={() => setOutline((o) => !o)}>Région</button>
-          <button onClick={p.onRebirth}>Naissance</button>
+          <button onClick={() => p.onTimeScale(p.timeScale === 1 ? 4 : 1)}>Slow motion</button>
+          <button onClick={() => setOutline((o) => !o)}>Region</button>
+          <button onClick={p.onRebirth}>Entrance</button>
         </div>
       </div>
     </>

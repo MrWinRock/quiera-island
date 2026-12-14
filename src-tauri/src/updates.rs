@@ -11,7 +11,6 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
-use crate::i18n::tr;
 use crate::peeks::{self, SystemPeek};
 
 pub const STATUS_EVENT: &str = "updates://status";
@@ -114,13 +113,7 @@ async fn check(app: &AppHandle, manual: bool) {
             Err(e) => {
                 log::warn!("update check failed: {e}");
                 if manual {
-                    state.status.error = Some(
-                        tr(
-                            "Impossible de vérifier (pas de connexion ?)",
-                            "Could not check (no connection?)",
-                        )
-                        .into(),
-                    );
+                    state.status.error = Some("Could not check (no connection?)".into());
                 }
             }
         }
@@ -144,7 +137,7 @@ async fn install(app: &AppHandle) -> Result<(), String> {
     let update = {
         let mut state = state();
         let Some(update) = state.update.clone() else {
-            return Err(tr("Aucune mise à jour à installer.", "No update to install.").into());
+            return Err("No update to install.".into());
         };
         if state.status.installing {
             return Ok(());
@@ -161,13 +154,7 @@ async fn install(app: &AppHandle) -> Result<(), String> {
         {
             let mut state = state();
             state.status.installing = false;
-            state.status.error = Some(
-                tr(
-                    "La mise à jour n'a pas pu être installée.",
-                    "The update could not be installed.",
-                )
-                .into(),
-            );
+            state.status.error = Some("The update could not be installed.".into());
         }
         changed(app);
         return Err(e.to_string());

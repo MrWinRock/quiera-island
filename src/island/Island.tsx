@@ -1,3 +1,4 @@
+import { themeStyle } from "../settings/theme";
 import { useEffect, useMemo, useReducer, useRef, useState, type ReactNode, lazy, Suspense } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { createIslandController } from "../machine/controller";
@@ -728,7 +729,7 @@ export function Island() {
   const ease = [0.33, 1, 0.68, 1] as const;
 
   return (
-    <div className="island-stage" data-anchor={anchor} ref={stageRef}>
+    <div className="island-stage" style={themeStyle(settings.general)} data-anchor={anchor} ref={stageRef}>
       <IslandShell
         key={birth}
         target={target}

@@ -8,6 +8,7 @@ export function matchesSection(messages: Messages, id: Section, query: string) {
   const { settings, workflow, tabs } = messages;
   const name = settings.sections[id];
   const extra: Partial<Record<Section, string[]>> = {
+    appearance: ["fps", "refresh rate", "transparency", "midnight ocean forest ember graphite"],
     tabs: Object.values(tabs),
     general: [workflow.screenAnchor, workflow.followScreen],
     notifications: [workflow.quietApps],

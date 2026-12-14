@@ -64,14 +64,14 @@ function useMonitor(metric: Metric, panel: boolean, active: boolean) {
 }
 
 function bytes(value: number, lang: Lang, rate = false) {
-  const units = lang === "fr" ? ["o", "Kio", "Mio", "Gio", "Tio"] : ["B", "KiB", "MiB", "GiB", "TiB"];
+  const units = ["B", "KiB", "MiB", "GiB", "TiB"];
   const index = Math.min(4, Math.floor(Math.log(Math.max(1, value)) / Math.log(1024)));
   const amount = (value / 1024 ** index).toLocaleString(localeOf(lang), { maximumFractionDigits: index ? 1 : 0 });
   return `${amount} ${units[index]}${rate ? "/s" : ""}`;
 }
 
 function compactBytes(value: number, lang: Lang, rate = false) {
-  const units = lang === "fr" ? ["o", "Ko", "Mo", "Go", "To"] : ["B", "KB", "MB", "GB", "TB"];
+  const units = ["B", "KB", "MB", "GB", "TB"];
   const index = Math.min(4, Math.floor(Math.log(Math.max(1, value)) / Math.log(1024)));
   const amount = (value / 1024 ** index).toLocaleString(localeOf(lang), { maximumFractionDigits: index >= 2 ? 1 : 0 });
   return `${amount} ${units[index]}${rate ? "/s" : ""}`;

@@ -1,10 +1,9 @@
 import { expect, it } from "vitest";
 import { en } from "../i18n/en";
-import { fr } from "../i18n/fr";
 import { matchesSection } from "./search";
 
-it("finds controls across localized sections and ignores accents", () => {
-  expect(matchesSection(fr, "general", " ECRAN ")).toBe(true);
+it("finds controls across sections and ignores accents", () => {
+  expect(matchesSection(en, "appearance", " THÈME ")).toBe(true);
   expect(matchesSection(en, "launcher", "folders pinned")).toBe(true);
   expect(matchesSection(en, "clipboard", "SNIPPETS")).toBe(true);
   expect(matchesSection(en, "tabs", "performance")).toBe(true);

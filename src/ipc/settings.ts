@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { Metric } from "./performance";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
-export type Shortcut = "Alt+Espace" | "Ctrl+Alt+Espace" | "Ctrl+Maj+Espace" | "Alt+Q";
+export type Shortcut = "Alt+Space" | "Ctrl+Alt+Space" | "Ctrl+Shift+Space" | "Alt+Q";
 /** A shortcut people record (mirrors `Hotkey` in `src-tauri/src/settings.rs`): `key` 0 for none. */
 export interface Hotkey {
   ctrl: boolean;
@@ -15,10 +15,9 @@ export interface Hotkey {
   /** A key alone pressed twice in a row (Ctrl, Ctrl). */
   double: boolean;
 }
-export const SHORTCUTS: Shortcut[] = ["Alt+Espace", "Ctrl+Alt+Espace", "Ctrl+Maj+Espace", "Alt+Q"];
+export const SHORTCUTS: Shortcut[] = ["Alt+Space", "Ctrl+Alt+Space", "Ctrl+Shift+Space", "Alt+Q"];
 
-/** The interface's language: Windows' display language, or one chosen. */
-export type Language = "system" | "fr" | "en";
+export type Theme = "midnight" | "ocean" | "forest" | "ember" | "graphite";
 export type ScreenAnchor = "left" | "center" | "right";
 export interface SavedEntry { name: string; value: string }
 
@@ -39,7 +38,10 @@ export interface Settings {
     motion: "system" | "reduced" | "full";
     /** Looks for a new version now and then. */
     checkUpdates: boolean;
-    language: Language;
+    theme: Theme;
+    accent: string;
+    opacity: number;
+    mediaFps: 30 | 60 | 120;
   };
   /** The island's tabs: their order (empty: the default one) and the hidden ones. */
   tabs: { order: string[]; hidden: string[] };
@@ -67,12 +69,12 @@ export interface Monitor {
 /** The defaults, as the backend has them, until it answers. */
 export const DEFAULT_SETTINGS: Settings = {
   version: 1,
-  general: { startWithWindows: false, screen: null, followActiveWindow: false, screenAnchors: {}, hideInFullscreen: true, openOnHover: true, passThrough: true, islandShortcut: { ctrl: true, alt: true, shift: false, win: false, key: 0x49, label: "Ctrl+Alt+I", double: false }, motion: "system", checkUpdates: true, language: "system" },
+  general: { startWithWindows: false, screen: null, followActiveWindow: false, screenAnchors: {}, hideInFullscreen: true, openOnHover: true, passThrough: true, islandShortcut: { ctrl: true, alt: true, shift: false, win: false, key: 0x49, label: "Ctrl+Alt+I", double: false }, motion: "system", checkUpdates: true, theme: "midnight", accent: "", opacity: 100, mediaFps: 120 },
   tabs: { order: [], hidden: [] },
   performance: { pin: null },
   calendar: { links: [], remindMinutes: 10 },
   agents: { approve: true, claudeAsked: false, usage: true, usageAlert: true, sound: true },
-  launcher: { enabled: true, shortcut: "Alt+Espace", indexFiles: true, quicklinks: [] },
+  launcher: { enabled: true, shortcut: "Alt+Space", indexFiles: true, quicklinks: [] },
   media: { lyrics: true, netease: false, lyricsOffsetMs: 0 },
   notifications: { enabled: true, peek: true, quietApps: [] },
   clipboard: { enabled: true, snippets: [] },
@@ -93,7 +95,12 @@ export function completeSettings(sent: Partial<Settings> | null | undefined): Se
     const isSection = typeof fallback === "object" && fallback !== null && !Array.isArray(fallback);
     out[key] = isSection && typeof value === "object" && value !== null ? { ...fallback, ...value } : (value ?? fallback);
   }
-  return out as unknown as Settings;
+  const result = out as unknown as Settings;
+  const general = result.general;
+  if (![30, 60, 120].includes(general.mediaFps)) general.mediaFps = 120;
+  if (![80, 90, 100].includes(general.opacity)) general.opacity = 100;
+  if (!/^#[0-9a-f]{6}$/i.test(general.accent)) general.accent = "";
+  return result;
 }
 
 export const getSettings = () => invoke<Settings>("settings_get").then(completeSettings);

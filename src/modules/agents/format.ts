@@ -57,9 +57,9 @@ export function agentNews(before: readonly AgentSession[], after: readonly Agent
 export function describe(s: AgentSession, t: Messages["agents"]): string {
   switch (s.state) {
     case "waiting": {
-      // What it waits to do, when known: "Attend ton accord : Lance npm test".
+      // What it waits to do, when known: "Needs your OK: Running npm test".
       const verb = s.tool ? t.tools[s.tool] : undefined;
-      return verb && s.target ? `${t.needsYou} : ${verb} ${s.target}` : t.needsYou;
+      return verb && s.target ? `${t.needsYou}: ${verb} ${s.target}` : t.needsYou;
     }
     case "question":
       return s.target ?? t.asks;

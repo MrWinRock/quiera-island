@@ -21,6 +21,20 @@ describe("completeSettings", () => {
     expect(completeSettings({ ...DEFAULT_SETTINGS, version: 3 }).version).toBe(3);
   });
 
+  it("defaults older settings to 120 fps and rejects invalid appearance values", () => {
+    const old = completeSettings({ general: { language: "fr" } } as never);
+    expect(old.general.mediaFps).toBe(120);
+    expect(old.general.theme).toBe("midnight");
+    const bad = completeSettings({ general: { mediaFps: 0, opacity: 5, accent: "invalid" } } as never);
+    expect(bad.general).toMatchObject({ mediaFps: 120, opacity: 100, accent: "" });
+  });
+
+  it("keeps custom colors, transparency and a lower frame rate", () => {
+    const appearance = { theme: "forest", accent: "#F77708", opacity: 80, mediaFps: 60 } as const;
+    const saved = completeSettings({ general: { ...DEFAULT_SETTINGS.general, ...appearance } });
+    expect(saved.general).toMatchObject(appearance);
+  });
+
   it("gives the defaults for nothing at all", () => {
     expect(completeSettings(null)).toEqual(DEFAULT_SETTINGS);
   });

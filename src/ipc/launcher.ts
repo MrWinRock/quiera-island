@@ -9,7 +9,7 @@ export interface LauncherApp {
 }
 
 export const getLauncherApps = () => invoke<LauncherApp[]>("launcher_apps");
-/** The shortcut the launcher got ("Alt+Espace"), or null when none was free. */
+/** The shortcut the launcher got ("Alt+Space"), or null when none was free. */
 export const getLauncherShortcut = () => invoke<string | null>("launcher_shortcut");
 export const launchApp = (key: string) => invoke<void>("launcher_launch", { key });
 export const openQuicklink = (index: number) => invoke<void>("launcher_open_quicklink", { index });

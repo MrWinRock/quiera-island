@@ -32,3 +32,11 @@ body {
   user-select: none;
   cursor: default;
 }
+
+/* Derive text and selection colors at the root of each window. */
+.island-stage, .window {
+  --highlight: color-mix(in srgb, var(--theme-color) 52%, white);
+  --theme-active: color-mix(in srgb, var(--theme-color) 43%, #101015);
+  --card: color-mix(in srgb, var(--theme-shell) 50%, #242428);
+  --card-hover: color-mix(in srgb, var(--card) 92%, white);
+}

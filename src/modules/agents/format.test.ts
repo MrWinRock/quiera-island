@@ -1,6 +1,6 @@
 import { describe as group, expect, it } from "vitest";
 import type { AgentSession } from "../../ipc/agents";
-import { fr } from "../../i18n/fr";
+import { en } from "../../i18n/en";
 import { agentNews, agentsLayout, groupProjects, span, describe, diffCardSize, fullest, leadSession, questionCardSize, requestLine, sortSessions, stepKind, stepText, usageTone } from "./format";
 
 const session = (id: string, state: AgentSession["state"], since = 0, tool: string | null = null, target: string | null = null): AgentSession => ({
@@ -61,11 +61,11 @@ group("agentNews", () => {
 
 group("describe", () => {
   it("says what the tool does to what", () => {
-    expect(describe(session("a", "working", 0, "Edit", "auth.ts"), fr.agents)).toBe("Modifie auth.ts");
-    expect(describe(session("a", "working", 0, "SomeNewTool", "x"), fr.agents)).toBe("Travaille");
-    expect(describe(session("a", "question", 0, "AskUserQuestion", "Staging ?"), fr.agents)).toBe("Staging ?");
-    expect(describe(session("a", "waiting", 0, "Bash", "npm test"), fr.agents)).toBe("Attend ton accord : Lance npm test");
-    expect(describe(session("a", "waiting"), fr.agents)).toBe("Attend ton accord");
+    expect(describe(session("a", "working", 0, "Edit", "auth.ts"), en.agents)).toBe("Editing auth.ts");
+    expect(describe(session("a", "working", 0, "SomeNewTool", "x"), en.agents)).toBe("Working");
+    expect(describe(session("a", "question", 0, "AskUserQuestion", "Staging ?"), en.agents)).toBe("Staging ?");
+    expect(describe(session("a", "waiting", 0, "Bash", "npm test"), en.agents)).toBe("Needs your OK: Running npm test");
+    expect(describe(session("a", "waiting"), en.agents)).toBe("Needs your OK");
   });
 });
 
@@ -77,15 +77,15 @@ it("keeps the sessions in the order they started, the newest first", () => {
 group("requestLine", () => {
   const request = { id: 1, tool: "Bash", target: "git push", detail: "git push --force origin main", added: null, removed: null, questions: null, diff: null, always: false, danger: false };
   it("shows the whole command to run", () => {
-    expect(requestLine(request, fr.agents.request)).toEqual({ verb: "Lancer", what: "git push --force origin main", size: null });
+    expect(requestLine(request, en.agents.request)).toEqual({ verb: "Run", what: "git push --force origin main", size: null });
   });
   it("shows an edit's size", () => {
-    expect(requestLine({ ...request, tool: "Edit", target: "auth.ts", detail: null, added: 3, removed: 1 }, fr.agents.request)).toEqual({
-      verb: "Modifier",
+    expect(requestLine({ ...request, tool: "Edit", target: "auth.ts", detail: null, added: 3, removed: 1 }, en.agents.request)).toEqual({
+      verb: "Edit",
       what: "auth.ts",
       size: "+3 −1",
     });
-    expect(requestLine({ ...request, tool: "Write", target: "new.ts", detail: null, added: 12, removed: null }, fr.agents.request).size).toBe("+12");
+    expect(requestLine({ ...request, tool: "Write", target: "new.ts", detail: null, added: 12, removed: null }, en.agents.request).size).toBe("+12");
   });
 });
 
@@ -116,7 +116,7 @@ group("agentsLayout", () => {
 group("steps", () => {
   it("says what was done, and what opening it does", () => {
     const fetch = { tool: "WebFetch", target: "docs.rs", link: "https://docs.rs/x", failed: false, at: 0 };
-    expect(stepText(fetch, fr.agents)).toBe("Consulté docs.rs");
+    expect(stepText(fetch, en.agents)).toBe("Read docs.rs");
     expect(stepKind(fetch)).toBe("page");
     expect(stepKind({ ...fetch, tool: "Edit" })).toBe("file");
     expect(stepKind({ ...fetch, tool: "WebSearch" })).toBe("search");
@@ -130,9 +130,9 @@ group("steps", () => {
 
 group("usage", () => {
   it("names a limit by its length", () => {
-    expect(fr.agents.window(300)).toBe("5 h");
-    expect(fr.agents.window(10080)).toBe("7 j");
-    expect(fr.agents.window(43200)).toBe("30 j");
+    expect(en.agents.window(300)).toBe("5h");
+    expect(en.agents.window(10080)).toBe("7d");
+    expect(en.agents.window(43200)).toBe("30d");
   });
 
   it("finds the fullest limit, and warns as it fills", () => {

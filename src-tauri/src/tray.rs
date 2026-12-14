@@ -5,13 +5,11 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager, Wry};
 
-use crate::i18n::tr;
-
 const QUIT: &str = "quit";
 const SETTINGS: &str = "settings";
 const UPDATE: &str = "update";
 
-/// The menu's items, renamed when the language changes or an update is found.
+/// The menu's items, renamed when an update is found.
 struct Items {
     settings: MenuItem<Wry>,
     update: MenuItem<Wry>,
@@ -50,20 +48,17 @@ pub fn create(app: &tauri::App) -> tauri::Result<()> {
     Ok(())
 }
 
-/// Sets the menu's texts: in the current language, the update item naming
+/// Sets the menu's texts: the update item naming
 /// the version found if there is one.
 pub fn refresh(app: &AppHandle) {
     let Some(items) = app.try_state::<Items>() else {
         return;
     };
-    let _ = items.settings.set_text(tr("Réglages…", "Settings…"));
-    let _ = items.quit.set_text(tr("Quitter Quiera", "Quit Quiera"));
+    let _ = items.settings.set_text("Settings…");
+    let _ = items.quit.set_text("Quit Quiera");
     let update = match crate::updates::available() {
-        Some(version) => format!(
-            "{} {version}",
-            tr("Installer la mise à jour", "Install update")
-        ),
-        None => tr("Rechercher des mises à jour", "Check for updates").to_owned(),
+        Some(version) => format!("Install update {version}"),
+        None => "Check for updates".to_owned(),
     };
     let _ = items.update.set_text(update);
 }
