@@ -31,7 +31,7 @@ import { monitor as performanceMonitor } from "../modules/performance/store";
 import type { Metric } from "../ipc/performance";
 import { useCapabilities } from "../ipc/capabilities";
 import { controlsContentSize } from "../modules/controls/format";
-import { useControls, useControlsRefresh, useOutputsOpen } from "../modules/controls/store";
+import { useBrightness, useControls, useControlsRefresh, useOutputsOpen } from "../modules/controls/store";
 import { Launcher } from "../modules/launcher/Launcher";
 import { launcherSize } from "../modules/launcher/search";
 import { onLauncher } from "../ipc/launcher";
@@ -555,6 +555,7 @@ export function Island() {
   const hasMedia = Boolean(media.state);
   // The controls are always offered: the open panel always has its tabs.
   const showTabs = surface === "expanded";
+  const brightness = useBrightness();
   useControlsRefresh(surface === "expanded", surface === "expanded" && state.tab === "controls");
   let size = mediaSize(surface, media.state, lyricsKind(lyrics));
   if (surface !== "expanded" || state.tab !== "home" || welcoming) {
@@ -597,7 +598,7 @@ export function Island() {
             : state.tab === "notifications"
               ? [...notificationsContentSize(notifItems.length), 26]
               : state.tab === "controls"
-                ? [...controlsContentSize(controls?.apps.length ?? 0, outputsOpen), 26]
+                ? [...controlsContentSize(controls?.apps.length ?? 0, outputsOpen, brightness != null), 26]
                 : welcoming
                   ? WELCOME_SIZE
                   : hasMedia

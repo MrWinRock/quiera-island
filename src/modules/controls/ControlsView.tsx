@@ -3,8 +3,8 @@ import { AnimatePresence, motion } from "motion/react";
 import * as ctl from "../../ipc/controls";
 import type { Controls, RadioKind } from "../../ipc/controls";
 import { levelAt, shownLevel } from "./format";
-import { BluetoothIcon, HeadphonesIcon, SpeakerIcon, WifiIcon } from "./icons";
-import { refreshControls, setOutputsOpen, useControls, useOutputsOpen } from "./store";
+import { BluetoothIcon, HeadphonesIcon, MicIcon, SpeakerIcon, SunIcon, WifiIcon } from "./icons";
+import { applyBrightness, refreshControls, setOutputsOpen, useBrightness, useControls, useOutputsOpen } from "./store";
 import { useT } from "../../i18n";
 import "./controls.css";
 
@@ -59,6 +59,7 @@ function PillSlider({
   muted,
   label,
   big = false,
+  commitOnly = false,
   onLevel,
   children,
 }: {
@@ -66,6 +67,7 @@ function PillSlider({
   muted: boolean;
   label: string;
   big?: boolean;
+  commitOnly?: boolean;
   onLevel(level: number): void;
   children: ReactNode;
 }) {
@@ -79,7 +81,7 @@ function PillSlider({
     const box = e.currentTarget.getBoundingClientRect();
     const next = levelAt(e.clientX, box.left, box.width);
     setLocal({ level: next, at: Date.now() });
-    if (force || Date.now() - last.current >= SEND_MS) {
+    if (force || (!commitOnly && Date.now() - last.current >= SEND_MS)) {
       last.current = Date.now();
       onLevel(next);
     }
@@ -107,6 +109,7 @@ function PillSlider({
         setDragging(false);
         set(e, true);
       }}
+      onPointerCancel={() => { setDragging(false); setLocal(undefined); }}
       onKeyDown={(e) => {
         const step = e.key === "ArrowRight" || e.key === "ArrowUp" ? 5 : e.key === "ArrowLeft" || e.key === "ArrowDown" ? -5 : 0;
         if (!step) return;
@@ -225,11 +228,15 @@ function AppList({ apps }: { apps: Controls["apps"] }) {
 
 /** The Controls tab: radios, audio output, master and app volumes. */
 export function ControlsView() {
-  const t = useT().controls;
+  const messages = useT();
+  const t = messages.controls;
+  const w = messages.workflow;
   const controls = useControls();
+  const brightness = useBrightness();
   const outputsOpen = useOutputsOpen();
+  const [failed, setFailed] = useState(false);
   if (!controls) return <div className="ctl" />;
-  const { radios, outputs, volume, apps } = controls;
+  const { radios, outputs, volume, apps, microphoneMuted } = controls;
   const current = outputs.find((o) => o.default);
 
   return (
@@ -238,6 +245,23 @@ export function ControlsView() {
         {radios.map((r) => (
           <Toggle key={r.kind} kind={r.kind} on={r.on} />
         ))}
+        {microphoneMuted != null && <button
+          className={`ctl-toggle ${microphoneMuted ? "" : "ctl-toggle--on"}`}
+          aria-pressed={microphoneMuted}
+          aria-label={w.microphone}
+          title={`${w.microphone} · Ctrl+Alt+M`}
+          onClick={(event) => {
+            event.stopPropagation();
+            setFailed(false);
+            ctl.toggleMicrophone().catch(() => setFailed(true)).finally(refreshControls);
+          }}
+        >
+          <span className="ctl-toggle-icon"><MicIcon size={17} muted={microphoneMuted} /></span>
+          <span className="ctl-toggle-text">
+            <span className="ctl-toggle-label">{w.microphone}</span>
+            <span className="ctl-toggle-state">{microphoneMuted ? t.muted : t.on}</span>
+          </span>
+        </button>}
       </div>
 
       {outputs.length > 0 && (
@@ -256,6 +280,14 @@ export function ControlsView() {
           <Chevron open={outputsOpen} />
         </motion.button>
       )}
+      {brightness !== null && <PillSlider level={brightness} muted={false} label={w.brightness} commitOnly onLevel={(level) => {
+        setFailed(false);
+        applyBrightness(level).catch(() => setFailed(true));
+      }}>
+        <SunIcon size={17} />
+        <span className="ctl-pill-label">{w.brightness}</span>
+      </PillSlider>}
+      {failed && <div className="ctl-error" role="alert">{w.controlFailed}</div>}
 
       {volume && (
         <PillSlider big level={volume.level} muted={volume.muted} label={t.volume} onLevel={(l) => ctl.setVolume(l).catch(ignore)}>

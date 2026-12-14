@@ -10,6 +10,25 @@ const stroke = {
   strokeLinejoin: "round",
 } as const;
 
+export function MicIcon({ size = 24, muted = false }: IconProps & { muted?: boolean }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...stroke} aria-hidden="true">
+      <rect x="9" y="3" width="6" height="12" rx="3" />
+      <path d="M5 11v1a7 7 0 0 0 14 0v-1M12 19v3m-3 0h6" />
+      {muted && <path d="M3 3l18 18" />}
+    </svg>
+  );
+}
+
+export function SunIcon({ size = 24 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...stroke} aria-hidden="true">
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5" />
+    </svg>
+  );
+}
+
 /** Two sliders: the Controls tab. */
 export function SlidersIcon({ size = 24 }: IconProps) {
   return (

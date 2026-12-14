@@ -17,6 +17,8 @@ mod windows;
 #[cfg(target_os = "windows")]
 pub(crate) use windows::foreground_monitor_point;
 #[cfg(target_os = "windows")]
+pub(crate) use windows::{display_brightness, start_workflow_hotkeys, toggle_microphone};
+#[cfg(target_os = "windows")]
 pub(crate) use windows::{launch_task_manager, sample_performance};
 
 #[cfg(target_os = "linux")]

@@ -16,7 +16,7 @@ use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 use windows::Win32::Media::Audio::{
     AudioSessionStateActive, AudioSessionStateExpired, DEVICE_STATE_ACTIVE, IAudioSessionControl2,
     IAudioSessionManager2, IMMDevice, IMMDeviceEnumerator, ISimpleAudioVolume, MMDeviceEnumerator,
-    eCommunications, eConsole, eMultimedia, eRender,
+    eCapture, eCommunications, eConsole, eMultimedia, eRender,
 };
 use windows::Win32::Storage::FileSystem::{
     GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
@@ -130,7 +130,36 @@ pub fn read_controls() -> RawControls {
         radios: read_radios(),
         outputs: read_outputs(),
         master: read_master(),
+        microphone_muted: microphone_volume()
+            .and_then(|endpoint| unsafe { endpoint.GetMute().ok().map(|state| state.as_bool()) }),
         apps: read_apps(),
+    }
+}
+
+fn microphone_volume() -> Option<IAudioEndpointVolume> {
+    // SAFETY: the default communications capture endpoint, with the console role as fallback.
+    unsafe {
+        let devices = enumerator().ok()?;
+        let capture = devices
+            .GetDefaultAudioEndpoint(eCapture, eCommunications)
+            .or_else(|_| devices.GetDefaultAudioEndpoint(eCapture, eConsole))
+            .ok()?;
+        capture.Activate(CLSCTX_ALL, None).ok()
+    }
+}
+
+pub(crate) fn toggle_microphone() -> Result<bool, String> {
+    static TOGGLE: Mutex<()> = Mutex::new(());
+    let _guard = TOGGLE.lock().unwrap_or_else(|error| error.into_inner());
+    com();
+    let endpoint = microphone_volume().ok_or("no default microphone")?;
+    // SAFETY: the selected Core Audio endpoint is alive for both calls.
+    unsafe {
+        let muted = !endpoint.GetMute().map_err(|e| e.to_string())?.as_bool();
+        endpoint
+            .SetMute(muted, std::ptr::null())
+            .map_err(|e| e.to_string())?;
+        Ok(muted)
     }
 }
 

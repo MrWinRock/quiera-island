@@ -5,6 +5,7 @@ mod agent_pipe;
 mod agent_window;
 mod autostart;
 mod bluetooth;
+mod brightness;
 mod clipboard;
 mod controls;
 mod crash;
@@ -32,7 +33,9 @@ pub use agent_window::{
 };
 pub use autostart::set_autostart;
 pub use bluetooth::start_bluetooth_watch;
+pub(crate) use brightness::display_brightness;
 pub use clipboard::{start_clipboard_watch, write_clipboard};
+pub(crate) use controls::toggle_microphone;
 pub use controls::{
     read_controls, set_app_mute, set_app_volume, set_default_output, set_master_mute,
     set_master_volume, set_radio,
@@ -45,6 +48,7 @@ pub use island::{
     pointer, prepare_island_window, set_island_click_through, set_island_region, show_island_window,
 };
 pub use language::system_prefers_french;
+pub(crate) use launcher::start_workflow_hotkeys;
 pub use launcher::{
     fixed_drives, focus_island, island_has_focus, list_apps, on_island_hotkey, restore_focus,
     set_island_hotkey, set_launcher_hotkey, start_launcher_hotkey,

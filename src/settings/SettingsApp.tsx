@@ -709,7 +709,9 @@ function Media({ settings, save }: { settings: Settings; save: ReturnType<typeof
 }
 
 function Notifications({ settings, save }: { settings: Settings; save: ReturnType<typeof useSave>["save"] }) {
-  const t = useT().settings.notifications;
+  const messages = useT();
+  const t = messages.settings.notifications;
+  const w = messages.workflow;
   const n = settings.notifications;
   const set = (patch: Partial<Settings["notifications"]>) => save((s) => ({ ...s, notifications: { ...s.notifications, ...patch } }));
   return (
@@ -719,6 +721,11 @@ function Notifications({ settings, save }: { settings: Settings; save: ReturnTyp
       </Row>
       <Row title={t.peek} disabled={!n.enabled} description={t.peekHint}>
         <Toggle label={t.peekLabel} on={n.peek} disabled={!n.enabled} onChange={(on) => set({ peek: on })} />
+      </Row>
+      <Row title={w.quietApps} description={w.quietAppsHint} stacked>
+        <div className="saved-entry-actions">
+          {n.quietApps.map((app) => <button className="button" key={app.value} title={w.unquiet(app.name)} aria-label={w.unquiet(app.name)} onClick={() => set({ quietApps: n.quietApps.filter((entry) => entry.value !== app.value) })}>{app.name} ×</button>)}
+        </div>
       </Row>
     </Group>
   );

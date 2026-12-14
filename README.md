@@ -47,6 +47,8 @@ A Dynamic Island for Windows: an island at the top of your screen for music and 
 
 **Windows controls and displays**
 
+- Press **Ctrl+Alt+M** to mute or unmute the default communications microphone. Controls shows its state and offers brightness on displays with DDC/CI or Windows brightness support.
+- Mute an app’s island pop-ups from the Notifications tab. Its items stay in the list.
 - Choose an island position for each display, or have Quiera follow the display with the active window.
 
 **Behaves well**

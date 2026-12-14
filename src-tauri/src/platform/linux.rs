@@ -63,6 +63,7 @@ pub fn read_controls() -> crate::controls::RawControls {
         radios: Vec::new(),
         outputs: Vec::new(),
         master: None,
+        microphone_muted: None,
         apps: Vec::new(),
     }
 }

@@ -7,6 +7,7 @@ import { BellIcon } from "./icons";
 import { arrivedLabel, splitLinks } from "./format";
 import { useNotifications } from "./store";
 import { localeOf, useLang, useT } from "../../i18n";
+import { updateSettings, useSettings } from "../../settings/store";
 import "./notifications.css";
 
 const ignore = () => {};
@@ -52,6 +53,8 @@ export function AppIcon({ item, size }: { item: Pick<NotificationItem, "app" | "
 function Row({ item, now }: { item: NotificationItem; now: number }) {
   const messages = useT();
   const locale = localeOf(useLang());
+  const quiet = useSettings().notifications.quietApps.some((entry) => entry.value === item.appId);
+  const quietLabel = (quiet ? messages.workflow.unquiet : messages.workflow.quiet)(item.app);
   return (
     <motion.div
       layout
@@ -79,6 +82,23 @@ function Row({ item, now }: { item: NotificationItem; now: number }) {
           </div>
         )}
       </div>
+      {item.appId && <button
+        className="notif-dismiss notif-quiet"
+        title={quietLabel}
+        aria-label={quietLabel}
+        aria-pressed={quiet}
+        onClick={(event) => {
+          event.stopPropagation();
+          updateSettings((settings) => {
+            const current = settings.notifications.quietApps;
+            const remaining = current.filter((entry) => entry.value !== item.appId);
+            const quietApps = remaining.length === current.length ? [...current, { name: item.app, value: item.appId }] : remaining;
+            return { ...settings, notifications: { ...settings.notifications, quietApps } };
+          }).catch(ignore);
+        }}
+      >
+        <BellIcon size={13} />
+      </button>}
       <button
         className="notif-dismiss"
         aria-label={messages.notifications.dismiss}

@@ -44,6 +44,7 @@ pub enum NotificationEvent {
 #[serde(rename_all = "camelCase")]
 pub struct NotificationItem {
     pub id: u32,
+    pub app_id: String,
     pub app: String,
     pub title: String,
     pub body: String,
@@ -54,7 +55,6 @@ pub struct NotificationItem {
 
 struct Entry {
     item: NotificationItem,
-    app_id: String,
 }
 
 #[derive(Default)]
@@ -97,6 +97,7 @@ impl Store {
         }
         let item = NotificationItem {
             id: raw.id,
+            app_id: raw.app_id,
             app: raw.app_name,
             title: raw.title,
             body: raw.body,
@@ -107,13 +108,7 @@ impl Store {
                 .then(|| protocol::url(ICON_SCHEME, &key)),
         };
         self.entries.retain(|e| e.item.id != item.id);
-        self.entries.insert(
-            0,
-            Entry {
-                item: item.clone(),
-                app_id: raw.app_id,
-            },
-        );
+        self.entries.insert(0, Entry { item: item.clone() });
         self.entries.truncate(MAX_ITEMS);
         item
     }
@@ -135,14 +130,19 @@ fn changed(app: &AppHandle) {
     }
 }
 
+fn is_quiet_app(quiet_apps: &[crate::settings::SavedEntry], app_id: &str) -> bool {
+    !app_id.is_empty() && quiet_apps.iter().any(|app| app.value == app_id)
+}
+
 fn on_event(app: &AppHandle, event: NotificationEvent) {
     match event {
         NotificationEvent::Added(_) if !crate::settings::get().notifications.enabled => {}
         NotificationEvent::Added(raw) => {
+            let quiet = is_quiet_app(&crate::settings::get().notifications.quiet_apps, &raw.app_id);
             let item = store().add(raw);
             changed(app);
             // Do not disturb: kept in the tab, not announced.
-            if platform::notifications_quiet() {
+            if quiet || platform::notifications_quiet() {
                 return;
             }
             peeks::announce(
@@ -187,7 +187,7 @@ pub fn notification_open(app: AppHandle, id: u32) -> Result<(), String> {
         .entries
         .iter()
         .find(|e| e.item.id == id)
-        .map(|e| e.app_id.clone())
+        .map(|e| e.item.app_id.clone())
         .ok_or("no such notification")?;
     platform::launch_app(&app_id)?;
     notification_dismiss(app, id);
@@ -297,5 +297,16 @@ mod tests {
         assert!(!is_openable("file:///C:/Windows/System32/calc.exe"));
         assert!(!is_openable("javascript:alert(1)"));
         assert!(!is_openable("https://"));
+    }
+
+    #[test]
+    fn quiet_apps_match_only_configured_non_empty_app_ids() {
+        let quiet = vec![crate::settings::SavedEntry {
+            name: "Discord".into(),
+            value: "com.squirrel.Discord.Discord".into(),
+        }];
+        assert!(is_quiet_app(&quiet, "com.squirrel.Discord.Discord"));
+        assert!(!is_quiet_app(&quiet, "Microsoft.Windows.Explorer"));
+        assert!(!is_quiet_app(&quiet, ""));
     }
 }

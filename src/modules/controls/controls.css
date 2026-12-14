@@ -5,7 +5,11 @@
   gap: 10px;
   height: 100%;
   padding: 4px 16px 14px;
+  overflow-y: auto;
 }
+
+.ctl > * { flex-shrink: 0; }
+.ctl-error { color: var(--danger); font-size: 11px; }
 
 /* ---- Wi-Fi, Bluetooth ---- */
 

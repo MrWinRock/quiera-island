@@ -32,6 +32,7 @@ pub struct RawControls {
     pub outputs: Vec<RawOutput>,
     /// Level 0–100 and mute, when there is an output.
     pub master: Option<(u8, bool)>,
+    pub microphone_muted: Option<bool>,
     pub apps: Vec<RawApp>,
 }
 
@@ -58,6 +59,7 @@ pub struct Controls {
     pub radios: Vec<Radio>,
     pub outputs: Vec<Output>,
     pub volume: Option<Level>,
+    pub microphone_muted: Option<bool>,
     pub apps: Vec<App>,
 }
 
@@ -196,6 +198,7 @@ fn build(raw: RawControls) -> Controls {
             .collect(),
         outputs,
         volume: raw.master.map(|(level, muted)| Level { level, muted }),
+        microphone_muted: raw.microphone_muted,
         apps,
     }
 }
@@ -231,6 +234,68 @@ pub async fn controls_set_volume(level: u8) -> Result<(), String> {
 #[tauri::command]
 pub async fn controls_set_mute(muted: bool) -> Result<(), String> {
     platform::set_master_mute(muted)
+}
+
+#[cfg(windows)]
+pub(crate) fn toggle_microphone(app: &tauri::AppHandle) -> Result<bool, String> {
+    let muted = platform::toggle_microphone()?;
+    crate::peeks::announce(app, crate::peeks::SystemPeek::Microphone { muted });
+    Ok(muted)
+}
+
+#[tauri::command]
+pub async fn controls_toggle_microphone(app: tauri::AppHandle) -> Result<bool, String> {
+    #[cfg(windows)]
+    return tauri::async_runtime::spawn_blocking(move || toggle_microphone(&app))
+        .await
+        .map_err(|e| e.to_string())?;
+    #[cfg(not(windows))]
+    {
+        let _ = app;
+        Err("microphone control is unavailable".into())
+    }
+}
+
+#[tauri::command]
+pub async fn controls_brightness(
+    window: tauri::WebviewWindow,
+) -> Result<Option<Brightness>, String> {
+    #[cfg(windows)]
+    return tauri::async_runtime::spawn_blocking(move || {
+        platform::display_brightness(&window, None).ok()
+    })
+    .await
+    .map_err(|e| e.to_string());
+    #[cfg(not(windows))]
+    {
+        let _ = window;
+        Ok(None)
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Brightness {
+    pub display: String,
+    pub level: u8,
+}
+
+#[tauri::command]
+pub async fn controls_set_brightness(
+    window: tauri::WebviewWindow,
+    display: String,
+    level: u8,
+) -> Result<Brightness, String> {
+    #[cfg(windows)]
+    return tauri::async_runtime::spawn_blocking(move || {
+        platform::display_brightness(&window, Some((&display, level.min(100))))
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    #[cfg(not(windows))]
+    {
+        let _ = (window, display, level);
+        Err("display brightness control is unavailable".into())
+    }
 }
 
 #[tauri::command]
@@ -334,6 +399,7 @@ mod tests {
             radios: vec![(RadioKind::Bluetooth, true), (RadioKind::Wifi, true)],
             outputs: vec![speakers, headphones],
             master: Some((40, false)),
+            microphone_muted: None,
             apps: vec![RawApp {
                 path: PathBuf::from(r"C:\Apps\Spotify.exe"),
                 name: "Spotify".into(),

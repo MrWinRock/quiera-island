@@ -2,6 +2,7 @@ import { motion } from "motion/react";
 import type { SystemPeek } from "../../ipc/peeks";
 import type { Size } from "../../island/geometry";
 import { CheckIcon, LinkIcon } from "../clipboard/icons";
+import { MicIcon } from "../controls/icons";
 import { AppIcon } from "../notifications/NotificationsView";
 import { useSystemPeek } from "./store";
 import { useT } from "../../i18n";
@@ -21,6 +22,8 @@ export function systemPeekSize(peek: SystemPeek | null): Size {
       return [330, 50, 25];
     case "volume":
       return [290, 38, 19];
+    case "microphone":
+      return [260, 38, 19];
     case "copied":
       return [300, 40, 20];
     case "notification":
@@ -263,6 +266,7 @@ function Notification({ app, title, body, icon }: { app: string; title: string; 
 /** The peek for whatever the system just announced. */
 export function SystemPeekView() {
   const peek = useSystemPeek();
+  const t = useT().workflow;
   if (!peek) return null;
   switch (peek.kind) {
     case "power":
@@ -277,6 +281,8 @@ export function SystemPeekView() {
       return <Update version={peek.version} />;
     case "volume":
       return <Volume level={peek.level} muted={peek.muted} />;
+    case "microphone":
+      return <div className="peek-row"><MicIcon size={17} muted={peek.muted} /><span className="peek-title">{peek.muted ? t.micMuted : t.micLive}</span></div>;
     case "copied":
       return <Copied content={peek.content} preview={peek.preview} thumbnail={peek.thumbnail} />;
     case "notification":

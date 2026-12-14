@@ -3,12 +3,21 @@ import type { Messages } from "./index";
 
 export const en: Messages = {
   workflow: {
+    quietApps: "Quiet apps",
+    quietAppsHint: "Mute an app from one of its notifications. Its notifications still appear in the list.",
+    quiet: (name: string) => `Mute pop-ups from ${name}`,
+    unquiet: (name: string) => `Unmute pop-ups from ${name}`,
     followScreen: "Follow the active window",
     followScreenHint: "Move Quiera to the display where you are working.",
     screenAnchor: "Placement on each display",
     left: "Top left",
     center: "Top center",
     right: "Top right",
+    microphone: "Default microphone",
+    micMuted: "Microphone muted",
+    micLive: "Microphone unmuted",
+    brightness: "Display brightness",
+    controlFailed: "Windows couldn’t change this control.",
   },
   tabs: {
     performance: "Performance",

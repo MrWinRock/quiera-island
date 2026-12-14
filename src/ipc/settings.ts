@@ -20,6 +20,7 @@ export const SHORTCUTS: Shortcut[] = ["Alt+Espace", "Ctrl+Alt+Espace", "Ctrl+Maj
 /** The interface's language: Windows' display language, or one chosen. */
 export type Language = "system" | "fr" | "en";
 export type ScreenAnchor = "left" | "center" | "right";
+export interface SavedEntry { name: string; value: string }
 
 /** Mirrors `Settings` in `src-tauri/src/settings.rs`. */
 export interface Settings {
@@ -49,7 +50,7 @@ export interface Settings {
   agents: { approve: boolean; claudeAsked: boolean; usage: boolean; usageAlert: boolean; sound: boolean };
   launcher: { enabled: boolean; shortcut: Shortcut; indexFiles: boolean };
   media: { lyrics: boolean; netease: boolean; lyricsOffsetMs: number };
-  notifications: { enabled: boolean; peek: boolean };
+  notifications: { enabled: boolean; peek: boolean; quietApps: SavedEntry[] };
   clipboard: { enabled: boolean };
   peeks: { power: boolean; audioDevice: boolean; bluetooth: boolean; capsLock: boolean; volume: boolean };
   shelf: { keep: boolean };
@@ -73,7 +74,7 @@ export const DEFAULT_SETTINGS: Settings = {
   agents: { approve: true, claudeAsked: false, usage: true, usageAlert: true, sound: true },
   launcher: { enabled: true, shortcut: "Alt+Espace", indexFiles: true },
   media: { lyrics: true, netease: false, lyricsOffsetMs: 0 },
-  notifications: { enabled: true, peek: true },
+  notifications: { enabled: true, peek: true, quietApps: [] },
   clipboard: { enabled: true },
   peeks: { power: true, audioDevice: true, bluetooth: true, capsLock: true, volume: true },
   shelf: { keep: false },

@@ -265,6 +265,7 @@ pub struct Notifications {
     pub enabled: bool,
     /// Announces each one on the island (else only in the tab).
     pub peek: bool,
+    pub quiet_apps: Vec<SavedEntry>,
 }
 
 impl Default for Notifications {
@@ -272,6 +273,7 @@ impl Default for Notifications {
         Self {
             enabled: true,
             peek: true,
+            quiet_apps: Vec::new(),
         }
     }
 }
@@ -286,6 +288,12 @@ impl Default for Clipboard {
     fn default() -> Self {
         Self { enabled: true }
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedEntry {
+    pub name: String,
+    pub value: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

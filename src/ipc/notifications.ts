@@ -4,6 +4,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 /** Mirrors `NotificationItem` in `src-tauri/src/notifications.rs`. */
 export interface NotificationItem {
   id: number;
+  appId: string;
   app: string;
   title: string;
   body: string;

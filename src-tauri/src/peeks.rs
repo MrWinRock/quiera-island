@@ -43,7 +43,10 @@ pub fn battery_low(level: u8) -> bool {
 pub enum SystemPeek {
     /// The charger was plugged in or out.
     #[serde(rename_all = "camelCase")]
-    Power { plugged: bool, percent: Option<u8> },
+    Power {
+        plugged: bool,
+        percent: Option<u8>,
+    },
     /// A new audio output became the default (headphones connected…).
     #[serde(rename_all = "camelCase")]
     AudioDevice {
@@ -61,13 +64,23 @@ pub enum SystemPeek {
         low: bool,
     },
     #[serde(rename_all = "camelCase")]
-    CapsLock { on: bool },
+    CapsLock {
+        on: bool,
+    },
     /// A new version of Quiera is out.
     #[serde(rename_all = "camelCase")]
-    Update { version: String },
+    Update {
+        version: String,
+    },
     /// Master volume, 0–100.
     #[serde(rename_all = "camelCase")]
-    Volume { level: u8, muted: bool },
+    Volume {
+        level: u8,
+        muted: bool,
+    },
+    Microphone {
+        muted: bool,
+    },
     /// Something was copied: the start of the text, or the image.
     #[serde(rename_all = "camelCase")]
     Copied {
@@ -127,6 +140,7 @@ fn wanted(peek: &SystemPeek) -> bool {
         SystemPeek::CapsLock { .. } => settings.peeks.caps_lock,
         SystemPeek::Update { .. } => settings.general.check_updates,
         SystemPeek::Volume { .. } => settings.peeks.volume,
+        SystemPeek::Microphone { .. } => true,
         SystemPeek::Copied { .. } => settings.clipboard.enabled,
         SystemPeek::Notification { .. } => {
             settings.notifications.enabled && settings.notifications.peek
@@ -160,6 +174,7 @@ fn kind_name(peek: &SystemPeek) -> &'static str {
         SystemPeek::CapsLock { .. } => "caps lock",
         SystemPeek::Update { .. } => "update",
         SystemPeek::Volume { .. } => "volume",
+        SystemPeek::Microphone { .. } => "microphone",
         SystemPeek::Copied { .. } => "copied",
         SystemPeek::Notification { .. } => "notification",
     }

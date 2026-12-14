@@ -36,9 +36,11 @@ use crate::settings::{Hotkey, Shortcut};
 /// The shortcuts' ids on their thread.
 const LAUNCHER_KEY: i32 = 1;
 const ISLAND_KEY: i32 = 2;
+const MICROPHONE_KEY: i32 = 4;
 
 /// What the island's shortcut does.
 static ISLAND_HANDLER: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
+static WORKFLOW_APP: OnceLock<tauri::AppHandle> = OnceLock::new();
 
 /// The keys of a recorded shortcut; None when there is none.
 fn hotkey_keys(hotkey: &Hotkey) -> Option<(HOT_KEY_MODIFIERS, u32)> {
@@ -112,6 +114,13 @@ pub fn start_launcher_hotkey(handler: impl Fn() + Send + 'static) {
                 while GetMessageW(&mut msg, None, 0, 0).as_bool() {
                     match msg.message {
                         WM_HOTKEY if msg.wParam.0 == ISLAND_KEY as usize => fire_island(),
+                        WM_HOTKEY if msg.wParam.0 == MICROPHONE_KEY as usize => {
+                            if let Some(app) = WORKFLOW_APP.get().cloned() {
+                                tauri::async_runtime::spawn_blocking(move || {
+                                    let _ = crate::controls::toggle_microphone(&app);
+                                });
+                            }
+                        }
                         WM_HOTKEY => handler(),
                         WM_APP => {
                             for (change, answer) in rx.try_iter() {
@@ -138,6 +147,17 @@ pub fn start_launcher_hotkey(handler: impl Fn() + Send + 'static) {
         return;
     }
     let _ = ready_rx.recv_timeout(Duration::from_secs(2));
+}
+
+/// Registers the desktop shortcuts alongside the launcher and island keys.
+pub(crate) fn start_workflow_hotkeys(app: &tauri::AppHandle) {
+    let _ = WORKFLOW_APP.set(app.clone());
+    let ctrl_alt = HOT_KEY_MODIFIERS(MOD_CONTROL.0 | MOD_ALT.0);
+    for (id, keys) in [(MICROPHONE_KEY, (ctrl_alt, u32::from(b'M')))] {
+        if !request(Change::Keys(id, Some(keys))) {
+            log::warn!("could not register workflow shortcut {id}");
+        }
+    }
 }
 
 /// Holds `shortcut` (or none). False when another app already holds it.

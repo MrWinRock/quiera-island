@@ -1,12 +1,21 @@
 /** French: the source of every text in the interface (see `./index.ts`). */
 export const fr = {
   workflow: {
+    quietApps: "Applications silencieuses",
+    quietAppsHint: "Coupe les alertes d’une application depuis une de ses notifications. Elles restent dans la liste.",
+    quiet: (name: string) => `Couper les alertes de ${name}`,
+    unquiet: (name: string) => `Réactiver les alertes de ${name}`,
     followScreen: "Suivre la fenêtre active",
     followScreenHint: "Déplace Quiera vers l’écran où tu travailles.",
     screenAnchor: "Position sur chaque écran",
     left: "En haut à gauche",
     center: "En haut au centre",
     right: "En haut à droite",
+    microphone: "Microphone par défaut",
+    micMuted: "Microphone coupé",
+    micLive: "Microphone réactivé",
+    brightness: "Luminosité de l’écran",
+    controlFailed: "Windows n’a pas pu appliquer ce réglage.",
   },
   tabs: {
     performance: "Performances",

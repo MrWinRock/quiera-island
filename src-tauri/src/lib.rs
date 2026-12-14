@@ -135,6 +135,8 @@ pub fn run() {
             notifications::start(app.handle());
             launcher::start(app.handle());
             island::start_shortcut(app.handle());
+            #[cfg(windows)]
+            platform::start_workflow_hotkeys(app.handle());
             files::start();
             apply::at_start(app.handle());
             updates::start(app.handle());
@@ -212,6 +214,9 @@ pub fn run() {
             controls::controls_set_output,
             controls::controls_set_volume,
             controls::controls_set_mute,
+            controls::controls_toggle_microphone,
+            controls::controls_brightness,
+            controls::controls_set_brightness,
             controls::controls_set_app_volume,
             controls::controls_set_app_mute,
             notifications::notifications_items,
