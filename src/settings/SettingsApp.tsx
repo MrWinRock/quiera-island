@@ -1,3 +1,4 @@
+import { matchesSection } from "./search";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion, Reorder } from "motion/react";
 import { listen } from "@tauri-apps/api/event";
@@ -18,7 +19,7 @@ import { useCapabilities } from "../ipc/capabilities";
 import { tabFace } from "../island/TabBar";
 
 const ignore = () => {};
-const REPO = "https://github.com/quierapro/quiera-island";
+const REPO = "https://github.com/MrWinRock/quiera-island";
 
 type Section = "general" | "tabs" | "calendar" | "agents" | "launcher" | "media" | "notifications" | "clipboard" | "peeks" | "about";
 
@@ -855,10 +856,18 @@ function useUpdateStatus(): UpdateStatus | null {
 }
 
 function Updates({ settings, save }: { settings: Settings; save: ReturnType<typeof useSave>["save"] }) {
-  const t = useT().settings.updates;
+  const labels = useT().settings;
+  const t = labels.updates;
   const status = useUpdateStatus();
   const [installError, setInstallError] = useState<string | null>(null);
   if (!status) return null;
+  if (status.manualOnly) return (
+    <Group title={t.title}>
+      <Row title={labels.manual}>
+        <button className="button button--main" onClick={() => openLink(REPO + "/releases/latest").catch(ignore)}>{labels.releases}</button>
+      </Row>
+    </Group>
+  );
   const busy = status.checking || status.installing;
   const text = status.installing
     ? t.installing
@@ -981,13 +990,33 @@ function TitleBar({ title }: { title: string }) {
 export function SettingsApp() {
   const settings = useSettings();
   const { save, error } = useSave();
+  const [query, setQuery] = useState("");
+  const search = useRef<HTMLInputElement>(null);
+  const main = useRef<HTMLElement>(null);
+  const messages = useT();
+  const matches = SECTIONS.filter(({ id }) => matchesSection(messages, id, query));
+  function navigate(id: Section) {
+    setSection(id);
+    setQuery("");
+    main.current?.scrollTo(0, 0);
+  }
+  useEffect(() => {
+    function find(event: KeyboardEvent) {
+      if (event.ctrlKey && event.key.toLowerCase() === "f" && !event.defaultPrevented) {
+        event.preventDefault();
+        search.current?.select();
+      }
+    }
+    window.addEventListener("keydown", find);
+    return () => window.removeEventListener("keydown", find);
+  }, []);
   // Opened on a section ("#about", from the tray's update item) or told to show one.
   const [section, setSection] = useState<Section>(() => {
     const asked = location.hash.slice(1);
     return isSection(asked) ? asked : "general";
   });
   useEffect(() => {
-    const stop = listen<string>("settings://section", (e) => isSection(e.payload) && setSection(e.payload));
+    const stop = listen<string>("settings://section", (e) => isSection(e.payload) && navigate(e.payload));
     return () => {
       stop.then((unlisten) => unlisten()).catch(ignore);
     };
@@ -1004,15 +1033,33 @@ export function SettingsApp() {
       <div className="app">
       <nav className="nav">
         <div className="nav-title">{t.windowTitle}</div>
-        {SECTIONS.map((s) => (
-          <button key={s.id} className={`nav-item ${s.id === section ? "nav-item--on" : ""}`} onClick={() => setSection(s.id)}>
+        <label className="nav-search">
+          <svg width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" fill="none" aria-hidden="true">
+            <circle cx="10" cy="10" r="7" /><path d="m15 15 6 6" />
+          </svg>
+          <input ref={search} type="search" aria-label={t.search} placeholder={t.search} value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing) return;
+              if (e.key === "Escape" && query) {
+                e.preventDefault();
+                e.stopPropagation();
+                setQuery("");
+              }
+              if (e.key === "Enter" && matches.length) navigate(matches[0].id);
+            }} />
+          {!query && <kbd>Ctrl F</kbd>}
+        </label>
+        {!matches.length && <div className="nav-empty" role="status">{t.noResults}</div>}
+        {matches.map((s) => (
+          <button key={s.id} className={`nav-item ${s.id === section ? "nav-item--on" : ""}`} aria-current={s.id === section ? "page" : undefined} onClick={() => navigate(s.id)}>
             {s.id === section && <motion.span layoutId="nav-pill" className="nav-pill" transition={{ type: "spring", stiffness: 550, damping: 42 }} />}
             <span className="nav-icon">{s.icon}</span>
             <span className="nav-label">{t.sections[s.id]}</span>
           </button>
         ))}
       </nav>
-      <main className="main">
+      <main className="main" ref={main}>
         <AnimatePresence mode="wait" initial={false}>
           <motion.div key={section} className="page" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.16 }}>
             {section !== "about" && <h1 className="page-title">{t.sections[section]}</h1>}

@@ -130,13 +130,6 @@ export function WelcomeTour() {
             on={settings.media.lyrics}
             onToggle={() => updateSettings((s) => ({ ...s, media: { ...s.media, lyrics: !s.media.lyrics } })).catch(() => {})}
           />
-          <Chip
-            label={s.privacy.updates}
-            on={settings.general.checkUpdates}
-            onToggle={() =>
-              updateSettings((s) => ({ ...s, general: { ...s.general, checkUpdates: !s.general.checkUpdates } })).catch(() => {})
-            }
-          />
         </span>
       ),
     },

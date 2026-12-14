@@ -22,6 +22,9 @@ button {
 /* ---- The window: its own title bar, then the settings ---- */
 
 .window {
+  --text-3: #a6a5b0;
+  --highlight: #c0abff;
+  background: radial-gradient(ellipse at 25% 0%, #151125, #070709 65%);
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -86,7 +89,10 @@ button {
   flex-direction: column;
   gap: 2px;
   flex: none;
-  width: 220px;
+  width: 230px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  background: #0c0b10c9;
   padding: 22px 12px;
   box-sizing: border-box;
   border-right: 1px solid rgba(255, 255, 255, 0.06);
@@ -97,7 +103,42 @@ button {
   font: 700 20px var(--font-display);
 }
 
+.nav-search {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 9px;
+  margin-bottom: 12px;
+  min-height: 34px;
+  border: 1px solid #ffffff20;
+  border-radius: 10px;
+  background: #ffffff08;
+  color: var(--text-3);
+  color-scheme: dark;
+}
+
+.nav-search input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  background: transparent;
+  border: none;
+  color: white;
+  outline: none;
+}
+
+.nav-search input::placeholder { color: var(--text-3); }
+.nav-search kbd { font: 11px var(--font-ui); white-space: nowrap; }
+.nav-empty { padding: 10px; color: var(--text-3); }
+.nav-search:focus-within, .window button:focus-visible {
+  outline: 2px solid var(--highlight);
+  outline-offset: 1px;
+}
+
+.nav-item:hover { background: #ffffff09; }
+.nav-item--on .nav-icon { color: var(--highlight); }
 .nav-item {
+  flex-shrink: 0;
   position: relative;
   display: flex;
   align-items: center;
@@ -122,7 +163,8 @@ button {
   position: absolute;
   inset: 0;
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.09);
+  background: linear-gradient(100deg, #905cff40, #905cff1c);
+  box-shadow: inset 0 0 0 1px #c0abff20;
 }
 
 .nav-icon,
@@ -152,6 +194,7 @@ button {
 
 .page {
   max-width: 620px;
+  margin: 0 auto;
   padding: 24px 28px 32px;
 }
 
@@ -174,7 +217,8 @@ button {
 .group-body {
   overflow: hidden;
   border-radius: 14px;
-  background: #101012;
+  background: #16151b;
+  border: 1px solid #ffffff0e;
 }
 
 .row {
@@ -477,7 +521,7 @@ button {
 
 .toggle--on {
   justify-content: flex-end;
-  background: #32d74b;
+  background: #8050e9;
 }
 
 .toggle:disabled {

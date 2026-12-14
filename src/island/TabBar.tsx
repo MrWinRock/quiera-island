@@ -12,7 +12,7 @@ import { MirrorIcon } from "../modules/mirror/MirrorView";
 import { AgentsIcon } from "../modules/agents/AgentsViews";
 import { ProgressIcon } from "../modules/progress/ProgressView";
 import { useT, type Messages } from "../i18n";
-import { orderTabs, tabShown } from "./tabs";
+import { orderTabs, tabShown, tabDestination } from "./tabs";
 import { openSettings } from "../ipc/settings";
 import "./tabs.css";
 
@@ -74,32 +74,45 @@ export function TabBar({ tab, hasMedia, counts, badges, order, hidden, onSelect 
   const labels = useT().tabs;
   const tabs = orderTabs(order).filter((def) => tabShown(def, tab, counts[def.id] ?? 0, hidden));
   return (
-    <div className="tabs" role="tablist">
-      {tabs.map(({ id }) => {
-        const { label, icon } = tabFace(id, labels, hasMedia);
-        // The agenda counts only to be shown, not as a badge.
-        const badge = id === "calendar" ? 0 : (badges?.[id] ?? counts[id]);
-        return (
-          <button
-            key={id}
-            role="tab"
-            aria-selected={tab === id}
-            aria-label={label}
-            title={label}
-            className={`tab ${tab === id ? "tab--active" : ""}`}
-            onClick={(e) => {
-              e.stopPropagation();
-              onSelect(id);
-            }}
-          >
-            {tab === id && (
-              <motion.span layoutId="tab-pill" className="tab-pill" transition={{ type: "spring", stiffness: 500, damping: 38 }} />
-            )}
-            <span className="tab-icon">{icon}</span>
-            {badge ? <span className="tab-badge">{badge}</span> : null}
-          </button>
-        );
-      })}
+    <div className="tabs">
+      <div className="tab-list" role="tablist">
+        {tabs.map(({ id }) => {
+          const { label, icon } = tabFace(id, labels, hasMedia);
+          // The agenda counts only to be shown, not as a badge.
+          const badge = id === "calendar" ? 0 : (badges?.[id] ?? counts[id]);
+          return (
+            <button
+              key={id}
+              role="tab"
+              aria-selected={tab === id}
+              tabIndex={tab === id ? 0 : -1}
+              aria-label={badge ? label + " (" + badge + ")" : label}
+              title={badge ? label + " (" + badge + ")" : label}
+              onKeyDown={(event) => {
+                const buttons = event.currentTarget.parentElement!.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+                const index = tabs.findIndex((item) => item.id === id);
+                const target = tabDestination(event.key, index, tabs.length);
+                if (target === null) return;
+                event.preventDefault();
+                buttons[target].focus();
+                onSelect(tabs[target].id);
+              }}
+              className={`tab ${tab === id ? "tab--active" : ""}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                onSelect(id);
+              }}
+            >
+              {tab === id && (
+                <motion.span layoutId="tab-pill" className="tab-pill" transition={{ type: "spring", stiffness: 500, damping: 38 }} />
+              )}
+              <span className="tab-icon">{icon}</span>
+              {tab === id && <span className="tab-name">{label}</span>}
+              {badge ? <span className="tab-badge">{badge > 99 ? "99+" : badge}</span> : null}
+            </button>
+          );
+        })}
+      </div>
       {/* Not a tab: the settings, in their own window. */}
       <button
         className="tab tab--settings"

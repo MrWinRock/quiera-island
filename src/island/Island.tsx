@@ -90,8 +90,8 @@ const AGENTS_WAITING_PEEK_MS = 8000;
 const AGENTS_OFFER_PEEK = "agents:offer";
 const AGENTS_OFFER_MS = 15_000;
 const AGENTS_OFFER_DONE_MS = 4000;
-/** The tab bar's side padding, and the room each of its buttons takes. */
-const TAB_BAR_PADDING = 44;
+/** The tab bar's side padding plus active label, and the room each of its buttons takes. */
+const TAB_BAR_PADDING = 122;
 const TAB_SLOT = 38;
 /** Hovering a session row this long shows its steps. */
 const AGENT_FOCUS_DELAY_MS = 120;

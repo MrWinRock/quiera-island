@@ -403,7 +403,7 @@ export const fr = {
       },
       privacy: {
         title: "Ta vie privée",
-        text: "Seules sorties : le titre et l'artiste vers LRCLIB pour les paroles, et la liste des versions sur GitHub. Coupe ce que tu veux.",
+        text: "Les paroles synchronisées envoient les informations du morceau à LRCLIB. Tu peux changer ce choix dans Musique.",
         lyrics: "Paroles",
         updates: "Mises à jour",
       },
@@ -426,6 +426,10 @@ export const fr = {
     next: "Suivant",
   },
   settings: {
+    search: "Rechercher un réglage",
+    noResults: "Aucun réglage trouvé",
+    releases: "Voir les versions",
+    manual: "Télécharge les mises à jour sur GitHub.",
     windowTitle: "Réglages",
     minimize: "Réduire",
     close: "Fermer",

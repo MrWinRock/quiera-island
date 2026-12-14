@@ -23,6 +23,7 @@ const EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 #[serde(rename_all = "camelCase")]
 pub struct Status {
     pub current: String,
+    pub manual_only: bool,
     /// The newer version found, if any.
     pub available: Option<String>,
     pub checking: bool,
@@ -66,6 +67,10 @@ fn changed(app: &AppHandle) {
 /// Starts the periodic check, on its own thread: it sleeps most of the time.
 pub fn start(app: &AppHandle) {
     state().status.current = app.package_info().version.to_string();
+    if app.config().plugins.0["updater"]["endpoints"] == serde_json::json!([]) {
+        state().status.manual_only = true;
+        return;
+    }
     let app = app.clone();
     let spawned = std::thread::Builder::new()
         .name("quiera-updates".into())
@@ -87,7 +92,7 @@ pub fn start(app: &AppHandle) {
 async fn check(app: &AppHandle, manual: bool) {
     {
         let mut state = state();
-        if state.status.checking || state.status.installing {
+        if state.status.manual_only || state.status.checking || state.status.installing {
             return;
         }
         state.status.checking = true;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { orderTabs, tabShown, TABS } from "./tabs";
+import { orderTabs, tabShown, tabDestination, TABS } from "./tabs";
 
 const def = (id: string) => TABS.find((t) => t.id === id)!;
 const ids = (order: string[]) => orderTabs(order).map((t) => t.id);
@@ -32,4 +32,13 @@ describe("tabShown", () => {
     expect(tabShown(def("home"), "timer", 0, ["home"])).toBe(true);
     expect(tabShown(def("timer"), "timer", 0, ["timer"])).toBe(true);
   });
+});
+
+it("navigates only visible tabs and wraps at either edge", () => {
+  expect(tabDestination("ArrowLeft", 0, 3)).toBe(2);
+  expect(tabDestination("ArrowRight", 2, 3)).toBe(0);
+  expect(tabDestination("Home", 2, 3)).toBe(0);
+  expect(tabDestination("End", 1, 3)).toBe(2);
+  expect(tabDestination("ArrowRight", 0, 1)).toBe(0);
+  expect(tabDestination("Tab", 0, 3)).toBeNull();
 });

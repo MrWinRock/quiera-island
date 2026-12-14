@@ -6,7 +6,7 @@
       <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL_3.0-3B2F7E" alt="GPL-3.0 license"></a>
     </p>
   
-  [Website](https://quiera.eu/) • [Download](https://github.com/quierapro/quiera-island/releases/latest/download/Quiera-Setup-x64.exe) • [Support](https://github.com/quierapro/quiera-island/issues)
+  [Website](https://quiera.eu/) • [Download](https://github.com/MrWinRock/quiera-island/releases/latest/download/Quiera-Setup-x64.exe) • [Support](https://github.com/MrWinRock/quiera-island/issues)
 </div>
 
 # Quiera
@@ -66,7 +66,7 @@ Scripts can also pipe a UTF-8 JSON object to `quiera.exe --progress`. Use the sa
 **Behaves well**
 - Every setting applies at once: start with Windows, screen, hover, shortcut, lyrics, each module and peek.
 - Steps aside for fullscreen apps, follows display changes and recovers from web view crashes.
-- Updates itself when you say so: new versions are announced on the island and checked against a signature before they install.
+- This fork uses manual updates through Settings → About → View releases.
 
 > Windows does not let other apps reply to a notification or press its buttons, so Quiera can only open them.
 
@@ -99,12 +99,7 @@ The design documents explain the choices behind the project:
 
 ## Release and signing policy
 
-The Windows installer is not signed with a code-signing certificate yet, so SmartScreen may warn the first time. Each release carries the installer's SHA-256 (`Quiera-Setup-x64.exe.sha256`), and the update packages the app installs by itself are signed and checked before installing.
-
-- Committers and reviewers: [quierapro](https://github.com/quierapro); pull requests from other people are reviewed before they are merged.
-- Approvers: [quierapro](https://github.com/quierapro).
-
-Installers are built by GitHub Actions from the tagged commit of this repository. Details, and what Quiera sends over the network (lyrics lookup, update check, your calendar if you add it), are in the [release and signing policy](https://quiera.eu/code-signing/) and the [privacy policy](https://quiera.eu/en/privacy/).
+This community fork distributes an unsigned Windows x64 installer and a SHA-256 checksum on [GitHub Releases](https://github.com/MrWinRock/quiera-island/releases). Windows SmartScreen may warn on first launch. This build does not install updates from the [upstream project](https://github.com/quierapro/quiera-island).
 
 ## License
 

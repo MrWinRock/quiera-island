@@ -50,3 +50,13 @@ export function tabShown(def: TabDef, current: Tab, count: number, hidden: reado
   if (def.hideable && hidden.includes(def.id)) return false;
   return def.when === "always" || count > 0;
 }
+
+export function tabDestination(key: string, index: number, count: number): number | null {
+  switch (key) {
+    case "ArrowLeft": return (index + count - 1) % count;
+    case "ArrowRight": return (index + 1) % count;
+    case "Home": return 0;
+    case "End": return count - 1;
+    default: return null;
+  }
+}

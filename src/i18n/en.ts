@@ -398,7 +398,7 @@ export const en: Messages = {
       },
       privacy: {
         title: "Your privacy",
-        text: "Only two things go out: the title and artist to LRCLIB for lyrics, and the list of releases on GitHub. Turn off what you like.",
+        text: "Synced lyrics sends track details to LRCLIB. You can change this anytime in Music settings.",
         lyrics: "Lyrics",
         updates: "Updates",
       },
@@ -421,6 +421,10 @@ export const en: Messages = {
     next: "Next",
   },
   settings: {
+    search: "Find a setting",
+    noResults: "No matching settings",
+    releases: "View releases",
+    manual: "Download updates from GitHub.",
     windowTitle: "Settings",
     minimize: "Minimize",
     close: "Close",

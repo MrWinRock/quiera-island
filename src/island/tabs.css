@@ -6,7 +6,17 @@
   padding: 0 18px;
 }
 
+.tab-list {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+}
+
 .tab {
+  box-sizing: border-box;
+  justify-content: center;
+  flex: none;
+  width: 34px;
   position: relative;
   display: flex;
   align-items: center;
@@ -17,9 +27,24 @@
   border: 0;
   border-radius: 13px;
   background: transparent;
-  color: var(--text-3);
+  color: #b0afbb;
   cursor: pointer;
   transition: color 0.15s ease;
+}
+
+.tab:focus-visible { outline: 2px solid #c3afff; }
+.tab:hover { background: #ffffff12; }
+.tab--active {
+  flex: 0 1 auto;
+  width: auto;
+  gap: 6px;
+}
+.tab-name {
+  position: relative;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 600 12px var(--font-ui);
 }
 
 .tab:hover,
@@ -31,7 +56,8 @@
   position: absolute;
   inset: 0;
   border-radius: 13px;
-  background: var(--fill-active);
+  background: linear-gradient(105deg, #56359e, #362661);
+  box-shadow: inset 0 0 0 1px #c0abff33;
 }
 
 .tab-icon,
@@ -42,7 +68,17 @@
 }
 
 .tab-badge {
-  font-size: 11px;
+  position: absolute;
+  right: -4px;
+  top: -5px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  box-sizing: border-box;
+  border-radius: 9px;
+  background: #d0beff;
+  color: #22133f;
+  font-size: 10px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
@@ -51,5 +87,8 @@
 .tab--settings {
   margin-left: auto;
   min-width: 30px;
+  width: 30px;
   padding: 0 7px;
 }
+
+.tab--active:has(.tab-badge) { padding-right: 16px; }

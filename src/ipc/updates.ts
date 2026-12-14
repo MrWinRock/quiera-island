@@ -4,6 +4,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 /** Mirrors `Status` in `src-tauri/src/updates.rs`. */
 export interface UpdateStatus {
   current: string;
+  manualOnly: boolean;
   /** The newer version found, if any. */
   available: string | null;
   checking: boolean;

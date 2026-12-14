@@ -2,8 +2,7 @@ name: Release
 
 # Pushing a tag such as v0.1.0 builds the Windows installer from that commit
 # and publishes it as a GitHub release, notes from docs/releases/<tag>.md.
-# The installer is signed for the updater (secret TAURI_SIGNING_PRIVATE_KEY),
-# and latest.json tells installed copies that this version is out.
+# Manual builds publish the installer and checksum without an update feed.
 on:
   push:
     tags: ["v*"]
@@ -91,6 +90,11 @@ jobs:
           installer="src-tauri/target/release/bundle/nsis/Quiera_${version}_x64-setup.exe"
           cp "$installer" Quiera-Setup-x64.exe
           sha256sum Quiera-Setup-x64.exe > Quiera-Setup-x64.exe.sha256
+          if node -e "process.exit(require('./src-tauri/tauri.conf.json').bundle.createUpdaterArtifacts ? 1 : 0)"; then
+            gh release create "$GITHUB_REF_NAME" Quiera-Setup-x64.exe Quiera-Setup-x64.exe.sha256 \
+              --verify-tag --title "Quiera $version" --notes-file "docs/releases/$GITHUB_REF_NAME.md"
+            exit 0
+          fi
           # What installed copies read: this version, its installer, and the
           # installer's signature (checked against the key built into the app).
           VERSION="$version" \
