@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BIRTH, targetBox, targetFor } from "./geometry";
+import { BIRTH, containsPointer, targetBox, targetFor } from "./geometry";
 
 describe("targetFor", () => {
   it("grows from idle to activity to peek to expanded", () => {
@@ -48,4 +48,12 @@ describe("targetBox", () => {
   it("is null when hidden", () => {
     expect(targetBox(targetFor("hidden", false), 680)).toBeNull();
   });
+});
+
+it("ignores the outgoing panel until the pointer reaches the compact notch", () => {
+  const panel = targetBox(targetFor("expanded", false), 800);
+  const notch = targetBox(targetFor("idle", false), 800);
+  expect(containsPointer(panel, 400, 80)).toBe(true);
+  expect(containsPointer(notch, 400, 80)).toBe(false);
+  expect(containsPointer(notch, 400, 10)).toBe(true);
 });

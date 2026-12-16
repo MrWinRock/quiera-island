@@ -99,3 +99,7 @@ export function targetBox(t: ShellTarget, windowWidth: number, pad = 2, anchor: 
 }
 
 export { FLARE };
+
+export function containsPointer(box: Box | null, x: number, y: number): boolean {
+  return box !== null && x >= box.x && x < box.x + box.width && y >= box.y && y < box.y + box.height;
+}

@@ -172,7 +172,7 @@ function ProviderIcon({ agent, size = 15 }: { agent: string; size?: number }) {
   return <AgentsIcon size={size} />;
 }
 
-const RefreshIcon = () => glyph(<path d="M20 11a8 8 0 1 0 2 5.3M20 4v7h-7" />, 13);
+const RefreshIcon = () => glyph(<path d="M20 12a8 8 0 1 0-1.6 4.8M15 9l5 3 2.5-5" />, 13);
 const ServicesIcon = () => glyph(<path d="M4 7h10M18 7h2M4 12h4M12 12h8M4 17h12M20 17h0" />, 13);
 
 function formatClockTime(ms: number, lang: Lang): string {

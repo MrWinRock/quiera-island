@@ -737,6 +737,7 @@ export function Island() {
         initial={reducedMotion ? target : UNBORN}
         timeScale={timeScale}
         reducedMotion={reducedMotion}
+        hoverBox={closed ? islandBox : undefined}
         onPointerEnter={controller.pointerEnter}
         onPointerLeave={controller.pointerLeave}
         onPress={controller.press}

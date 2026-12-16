@@ -204,13 +204,20 @@ pub fn settings_monitors(app: AppHandle) -> Vec<MonitorInfo> {
 /// Limits drawing and hit-testing to `rects` (CSS pixels of the window).
 /// An empty list makes the whole window click-through and invisible.
 #[tauri::command]
-pub fn set_island_region(window: WebviewWindow, rects: Vec<LogicalRect>) -> Result<(), String> {
+pub fn set_island_region(
+    window: WebviewWindow,
+    rects: Vec<LogicalRect>,
+    current_count: usize,
+) -> Result<(), String> {
     if rects.len() > MAX_REGION_RECTS {
         return Err(format!("too many region rectangles: {}", rects.len()));
     }
     let scale = window.scale_factor().map_err(|e| e.to_string())?;
-    let rects = region_to_physical(&rects, scale);
+    // Trailing rectangles keep the outgoing animation visible, but cannot trigger hover.
+    let (current, held) = rects.split_at(current_count.min(rects.len()));
+    let mut rects = region_to_physical(current, scale);
     passthrough::remember_shape(&rects);
+    rects.extend(region_to_physical(held, scale));
     platform::set_island_region(&window, &rects);
     Ok(())
 }

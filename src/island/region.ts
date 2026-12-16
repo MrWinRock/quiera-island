@@ -80,10 +80,11 @@ export function useIslandRegion(wanted: RegionRect[], holdMs: number): void {
     const update = (force = false) => {
       const next = nextRegion(state.current, latest.current, performance.now(), holdMs);
       state.current = next.state;
-      const nextKey = regionKey(next.rects);
+      const currentCount = next.state.current.length;
+      const nextKey = currentCount + ":" + regionKey(next.rects);
       if (force || nextKey !== sent.current) {
         sent.current = nextKey;
-        setIslandRegion(next.rects).catch((e: unknown) => console.warn("set_island_region failed", e));
+        setIslandRegion(next.rects, currentCount).catch((e: unknown) => console.warn("set_island_region failed", e));
       }
       if (timer.current) clearTimeout(timer.current);
       timer.current =
@@ -99,7 +100,8 @@ export function useIslandRegion(wanted: RegionRect[], holdMs: number): void {
     () =>
       onScaleChange(() => {
         sent.current = null;
-        setIslandRegion([...state.current.current, ...state.current.held.flatMap((h) => h.rects)]).catch(
+        const { current, held } = state.current;
+        setIslandRegion([...current, ...held.flatMap((h) => h.rects)], current.length).catch(
           (e: unknown) => console.warn("set_island_region failed", e),
         );
       }),

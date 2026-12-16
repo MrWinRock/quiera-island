@@ -11,8 +11,8 @@ export interface RegionRect {
 }
 
 /** Limits drawing and clicks of the island window to `rects`. */
-export function setIslandRegion(rects: RegionRect[]): Promise<void> {
-  return invoke("set_island_region", { rects });
+export function setIslandRegion(rects: RegionRect[], currentCount: number): Promise<void> {
+  return invoke("set_island_region", { rects, currentCount });
 }
 
 /** Closed, the island lets clicks go to the window under it (`true`). */

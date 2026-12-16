@@ -1,6 +1,6 @@
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, type PointerEvent, type ReactNode } from "react";
 import { animate, motion, useMotionValue, useTransform } from "motion/react";
-import type { ShellTarget } from "./geometry";
+import { containsPointer, type Box, type ShellTarget } from "./geometry";
 import { bodyPath, FLARE, leftFlarePath, rightFlarePath, silhouetteWidth } from "./shell";
 import { DURATIONS, slowed, SPRINGS, type Spring } from "./springs";
 
@@ -12,6 +12,7 @@ interface IslandShellProps {
   /** 1 = normal speed; 4 = four times slower (debug). */
   timeScale: number;
   reducedMotion: boolean;
+  hoverBox?: Box | null;
   onPointerEnter(): void;
   onPointerLeave(): void;
   onPress(): void;
@@ -27,6 +28,7 @@ export function IslandShell({
   initial,
   timeScale,
   reducedMotion,
+  hoverBox,
   onPointerEnter,
   onPointerLeave,
   onPress,
@@ -58,6 +60,14 @@ export function IslandShell({
     animate(fill, tfill, tween(DURATIONS.fill));
   }, [tw, th, ttr, tbr, tf, tfill, ty, timeScale, reducedMotion, width, height, topRadius, bottomRadius, flares, fill, y]);
 
+  // A shrinking shell can receive enter before the pointer reaches the compact notch.
+  const pendingEnter = useRef(false);
+  function tryEnter(event: PointerEvent) {
+    const { clientX: x, clientY: y } = event;
+    pendingEnter.current = hoverBox !== undefined && !containsPointer(hoverBox, x, y);
+    if (!pendingEnter.current) onPointerEnter();
+  }
+
   const total = useTransform(width, silhouetteWidth);
   const body = useTransform([width, height, topRadius, bottomRadius], ([w, h, t, b]: number[]) =>
     bodyPath({ width: w, height: h, topRadius: t, bottomRadius: b }),
@@ -68,7 +78,10 @@ export function IslandShell({
     <motion.div
       className="island"
       style={{ width: total, height, y }}
-      onPointerEnter={onPointerEnter}
+      onPointerEnter={tryEnter}
+      onPointerMove={(event) => {
+        if (pendingEnter.current) tryEnter(event);
+      }}
       onPointerLeave={onPointerLeave}
       onClick={onPress}
     >
