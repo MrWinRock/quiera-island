@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 
 use windows::Devices::Radios::{Radio, RadioKind as WinRadioKind, RadioState};
+use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_ContainerId;
 use windows::Win32::Foundation::CloseHandle;
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 use windows::Win32::Media::Audio::{
@@ -21,8 +22,9 @@ use windows::Win32::Media::Audio::{
 use windows::Win32::Storage::FileSystem::{
     GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
 };
+use windows::Win32::System::Com::StructuredStorage::PropVariantToGUID;
 use windows::Win32::System::Com::{
-    CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
+    CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, STGM_READ,
 };
 use windows::Win32::System::Threading::{
     OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
@@ -226,6 +228,7 @@ fn read_outputs() -> Vec<RawOutput> {
     let Ok(list) = (unsafe { enumerator.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE) }) else {
         return Vec::new();
     };
+    let bt_batteries = super::devices::bluetooth_batteries_by_container();
     let count = unsafe { list.GetCount() }.unwrap_or(0);
     (0..count)
         .filter_map(|i| {
@@ -233,6 +236,14 @@ fn read_outputs() -> Vec<RawOutput> {
             let device = unsafe { list.Item(i) }.ok()?;
             let id = device_id(&device)?;
             let label = label_of(&device);
+            let battery = unsafe {
+                device
+                    .OpenPropertyStore(STGM_READ)
+                    .ok()
+                    .and_then(|s| s.GetValue(&PKEY_Device_ContainerId).ok())
+                    .and_then(|v| PropVariantToGUID(&v).ok())
+                    .and_then(|c| bt_batteries.get(&c).copied())
+            };
             Some(RawOutput {
                 default: default.as_deref() == Some(id.as_str()),
                 id,
@@ -240,6 +251,7 @@ fn read_outputs() -> Vec<RawOutput> {
                 full: label.full,
                 desc: label.desc,
                 form: label.form,
+                battery,
             })
         })
         .collect()

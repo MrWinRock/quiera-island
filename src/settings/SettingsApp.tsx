@@ -8,6 +8,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { openLink } from "../ipc/notifications";
 import { checkForUpdates, getUpdateStatus, installUpdate, onUpdateStatus, type UpdateStatus } from "../ipc/updates";
 import { checkCalendarLink } from "../ipc/calendar";
+import { searchWeatherCity, type CityHit } from "../ipc/weather";
 import { connectAgent, getAgentsStatus, startAgentsPhone, stopAgentsPhone, type AgentsStatus, type ConnectedAgent, type HookStatus } from "../ipc/agents";
 import type { PhoneLink } from "../ipc/shelf";
 import { islandShortcutHeld, setShortcutRecording } from "../ipc/island";
@@ -23,13 +24,14 @@ import { tabFace } from "../island/TabBar";
 const ignore = () => {};
 const REPO = "https://github.com/MrWinRock/quiera-island";
 
-type Section = "appearance" | "general" | "tabs" | "calendar" | "agents" | "launcher" | "media" | "notifications" | "clipboard" | "peeks" | "about";
+type Section = "appearance" | "general" | "tabs" | "calendar" | "weather" | "agents" | "launcher" | "media" | "notifications" | "clipboard" | "peeks" | "about";
 
 const SECTIONS: { id: Section; icon: ReactNode }[] = [
   { id: "general", icon: <Icon d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM4 12h2m12 0h2M12 4v2m0 12v2M6.3 6.3l1.4 1.4m8.6 8.6 1.4 1.4m0-11.4-1.4 1.4m-8.6 8.6-1.4 1.4" /> },
   { id: "appearance", icon: <Icon d="M12 3a9 9 0 1 0 0 18h1a2 2 0 0 0 1.6-3.2 2 2 0 0 1 1.6-3.2H18c4.8 0 4-11.6-6-11.6ZM7 12h.3M10 8h.3M15 8h.3M18 11h.3" /> },
   { id: "tabs", icon: <Icon d="M3 9.5h18M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Zm2.5 2.2h3m2 0h3" /> },
   { id: "calendar", icon: <Icon d="M5 5.5h14a1.5 1.5 0 0 1 1.5 1.5v12A1.5 1.5 0 0 1 19 20.5H5A1.5 1.5 0 0 1 3.5 19V7A1.5 1.5 0 0 1 5 5.5Zm-1.5 5h17M8 3.5v4m8-4v4" /> },
+  { id: "weather", icon: <Icon d="M12 4v2M5.6 6.6l1.3 1.3M18.4 6.6l-1.3 1.3M8.5 19h8.2a3.3 3.3 0 0 0 .4-6.6 4.6 4.6 0 0 0-8.9-1A3.4 3.4 0 0 0 8.5 19Z" /> },
   { id: "agents", icon: <Icon d="M12 3c.6 4.6 3.4 7.4 8 8-4.6.6-7.4 3.4-8 8-.6-4.6-3.4-7.4-8-8 4.6-.6 7.4-3.4 8-8Z" /> },
   { id: "launcher", icon: <Icon d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14Zm5-2 4.5 4.5" /> },
   { id: "media", icon: <Icon d="M9 18V6l11-2v12M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm11-2a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" /> },
@@ -570,6 +572,107 @@ function Calendar({ settings, save }: { settings: Settings; save: ReturnType<typ
         </div>
       </Group>
     </>
+  );
+}
+
+function Weather({ settings, save }: { settings: Settings; save: ReturnType<typeof useSave>["save"] }) {
+  const messages = useT();
+  const t = messages.settings.weather;
+  const saveLabel = messages.workflow.save;
+  const w = settings.weather;
+  const [query, setQuery] = useState("");
+  const [hits, setHits] = useState<CityHit[]>([]);
+  const [searching, setSearching] = useState(false);
+
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (trimmed.length < 2) {
+      setHits([]);
+      return;
+    }
+    let live = true;
+    setSearching(true);
+    const timer = setTimeout(() => {
+      searchWeatherCity(trimmed)
+        .then((res) => live && setHits(res))
+        .catch(() => live && setHits([]))
+        .finally(() => live && setSearching(false));
+    }, 220);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [query]);
+
+  const pick = (city: CityHit | null) => {
+    setQuery("");
+    setHits([]);
+    save((s) => ({
+      ...s,
+      weather: {
+        ...s.weather,
+        location: city ? city.name : "",
+        latitude: city ? city.latitude : null,
+        longitude: city ? city.longitude : null,
+      },
+    }));
+  };
+
+  return (
+    <Group>
+      <Row title={t.location} description={`${w.location || t.currentAuto} — ${t.locationHint}`} stacked>
+        <div className="cal-add">
+          <input
+            className="input"
+            value={query}
+            placeholder={t.searchPlaceholder}
+            spellCheck={false}
+            autoComplete="off"
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          {w.location && (
+            <button className="button" onClick={() => pick(null)}>
+              {t.auto}
+            </button>
+          )}
+        </div>
+        {searching && <div className="cal-message">…</div>}
+        {hits.length > 0 && (
+          <div className="cal-links">
+            {hits.map((city) => (
+              <div key={`${city.latitude}-${city.longitude}-${city.name}`} className="cal-link">
+                <span className="cal-link-name">
+                  {city.name}
+                  {[city.region, city.country].filter(Boolean).length > 0
+                    ? ` · ${[city.region, city.country].filter(Boolean).join(", ")}`
+                    : ""}
+                </span>
+                <button className="cal-link-remove" onClick={() => pick(city)}>
+                  {saveLabel}
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </Row>
+      <Row title={t.unit} description={t.unitHint}>
+        <Choice
+          value={w.unit}
+          onChange={(unit) => save((s) => ({ ...s, weather: { ...s.weather, unit } }))}
+          options={[
+            { value: "celsius", label: t.celsius },
+            { value: "fahrenheit", label: t.fahrenheit },
+          ]}
+        />
+      </Row>
+      <Row title={t.showInIdle} description={t.showInIdleHint}>
+        <Toggle
+          label={t.showInIdleLabel}
+          on={w.showInIdle}
+          onChange={(showInIdle) => save((s) => ({ ...s, weather: { ...s.weather, showInIdle } }))}
+        />
+      </Row>
+    </Group>
   );
 }
 
@@ -1156,6 +1259,7 @@ export function SettingsApp() {
             {section === "appearance" && <Appearance settings={settings} save={save} />}
             {section === "tabs" && <Tabs settings={settings} save={save} />}
             {section === "calendar" && <Calendar settings={settings} save={save} />}
+            {section === "weather" && <Weather settings={settings} save={save} />}
             {section === "agents" && <Agents settings={settings} save={save} />}
             {section === "launcher" && <Launcher settings={settings} save={save} />}
             {section === "media" && <Media settings={settings} save={save} />}

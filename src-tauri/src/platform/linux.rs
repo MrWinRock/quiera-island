@@ -155,7 +155,9 @@ pub fn file_thumbnail(_path: &std::path::Path, _size: u32) -> Option<Vec<u8>> {
 
 pub fn start_peek_watch(_handler: impl Fn(crate::peeks::SystemPeek) + Send + Sync + 'static) {}
 
-pub fn start_bluetooth_watch(_handler: impl Fn(crate::peeks::SystemPeek) + Send + Sync + 'static) {}
+pub fn read_device_batteries() -> Vec<crate::devices::DeviceBattery> {
+    Vec::new()
+}
 
 pub fn share_files(_window: &WebviewWindow, _paths: &[std::path::PathBuf]) -> Result<(), String> {
     Err("not implemented on this platform yet".into())

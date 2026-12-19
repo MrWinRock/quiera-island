@@ -2,12 +2,16 @@ import type { FileHit, LauncherApp } from "../../ipc/launcher";
 import type { ClipItem } from "../../ipc/clipboard";
 import type { SavedEntry } from "../../ipc/settings";
 import { timerRequests } from "../timer/duration";
+import { convertCurrency, convertUnit, parseCurrencyQuery } from "../tools/convert";
 import { calculate } from "./calc";
 import { normalize, rank } from "./search";
 
 export type Result =
   | { kind: "timer"; id: string; ms: number; pomodoro: boolean }
   | { kind: "calc"; id: string; value: number }
+  | { kind: "unit"; id: string; formatted: string; from: string; to: string }
+  | { kind: "currency"; id: string; formatted: string; from: string; to: string }
+  | { kind: "translate"; id: string; translated: string; targetLabel: string; loading?: boolean }
   | { kind: "app"; id: string; app: LauncherApp }
   | { kind: "file"; id: string; file: FileHit }
   | { kind: "web"; id: string; query: string }
@@ -59,7 +63,14 @@ export function compose(
   apps: LauncherApp[],
   files: FileHit[],
   usage: Record<string, number>,
-  saved?: { quicklinks: SavedEntry[]; snippets: SavedEntry[]; clips: ClipItem[]; clipboardEnabled: boolean },
+  saved?: {
+    quicklinks: SavedEntry[];
+    snippets: SavedEntry[];
+    clips: ClipItem[];
+    clipboardEnabled: boolean;
+    rates?: Record<string, number> | null;
+    translation?: { translated: string; targetLabel: string; loading?: boolean } | null;
+  },
 ): Result[] {
   const q = query.trim();
   if (saved && clipboardQuery(q) !== null) {
@@ -83,6 +94,32 @@ export function compose(
   for (const { ms, pomodoro } of timerRequests(q)) list.push({ kind: "timer", id: `timer:${ms}:${pomodoro}`, ms, pomodoro });
   const value = calculate(q);
   if (value !== null) list.push({ kind: "calc", id: "calc", value });
+  const unit = convertUnit(q);
+  if (unit) list.push({ kind: "unit", id: "unit", formatted: unit.formatted, from: unit.from, to: unit.to });
+  if (saved?.rates) {
+    const curQuery = parseCurrencyQuery(q, saved.rates);
+    if (curQuery) {
+      const converted = convertCurrency(curQuery, saved.rates);
+      if (converted) {
+        list.push({
+          kind: "currency",
+          id: "currency",
+          formatted: converted.formatted,
+          from: converted.from,
+          to: converted.to,
+        });
+      }
+    }
+  }
+  if (saved?.translation) {
+    list.push({
+      kind: "translate",
+      id: "translate",
+      translated: saved.translation.translated,
+      targetLabel: saved.translation.targetLabel,
+      loading: saved.translation.loading,
+    });
+  }
   const snippets = savedResults("snippet", saved?.snippets ?? []);
   const exact = (result: SavedResult) => normalize(result.name) === normalized;
   const matches = [...quicklinks, ...snippets]

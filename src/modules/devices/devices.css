@@ -1,0 +1,275 @@
+.dev {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 100%;
+  padding: 4px 16px 14px;
+  color: var(--text-1);
+}
+
+.dev-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 24px;
+  flex-shrink: 0;
+}
+
+.dev-title-row {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  min-width: 0;
+}
+
+.dev-title {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-3);
+  padding-left: 2px;
+}
+
+.dev-count {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.dev-refresh {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-2);
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+
+.dev-refresh:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--text-1);
+}
+
+.dev-refresh:disabled {
+  cursor: default;
+}
+
+.dev-refresh--busy svg {
+  animation: dev-spin 0.8s linear infinite;
+}
+
+@keyframes dev-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ---- Device cards grid ---- */
+
+.dev-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  max-height: calc(3 * 68px + 2 * 8px);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.dev-grid--single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.dev-grid:has(> :nth-child(7)) {
+  mask-image: linear-gradient(to bottom, #000 84%, transparent);
+}
+
+.dev-card {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  height: 68px;
+  padding: 0 12px;
+  border-radius: 16px;
+  corner-shape: squircle;
+  background: #141417;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+  transition: background-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.dev-card:hover {
+  background: #1b1b20;
+}
+
+.dev-card--low {
+  background: rgba(255, 69, 58, 0.09);
+  box-shadow: inset 0 0 0 1px rgba(255, 69, 58, 0.28);
+}
+
+.dev-card--low:hover {
+  background: rgba(255, 69, 58, 0.14);
+}
+
+/* ---- Watch-style battery ring ---- */
+
+.dev-ring {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 42px;
+  height: 42px;
+}
+
+.dev-ring svg {
+  transform: rotate(-90deg);
+}
+
+.dev-ring-track {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.11);
+}
+
+.dev-ring-fill {
+  fill: none;
+  stroke-linecap: round;
+}
+
+.dev-ring-fill--good {
+  stroke: #32d74b;
+}
+
+.dev-ring-fill--warn {
+  stroke: #ff9f0a;
+}
+
+.dev-ring-fill--low {
+  stroke: #ff453a;
+}
+
+.dev-ring-fill--wired {
+  stroke: rgba(10, 132, 255, 0.7);
+}
+
+.dev-ring-icon {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--text-1);
+}
+
+.dev-ring--low .dev-ring-icon {
+  color: #ff6961;
+}
+
+.dev-ring-bolt {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  display: grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  border-radius: 999px;
+  background: #32d74b;
+  color: #06180a;
+  box-shadow: 0 0 0 2px #141417;
+}
+
+/* ---- Card text ---- */
+
+.dev-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+
+.dev-name {
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--text-1);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.dev-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dev-percent {
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+  flex: none;
+}
+
+.dev-percent--good {
+  color: #32d74b;
+}
+
+.dev-percent--warn {
+  color: #ff9f0a;
+}
+
+.dev-percent--low {
+  color: #ff453a;
+}
+
+.dev-percent--wired {
+  color: #64d2ff;
+  font-size: 11.5px;
+}
+
+.dev-sub {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-3);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* ---- Empty state ---- */
+
+.dev-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  flex: 1;
+  padding: 10px 18px;
+  border-radius: 16px;
+  corner-shape: squircle;
+  background: rgba(255, 255, 255, 0.03);
+  text-align: center;
+}
+
+.dev-empty-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-2);
+}
+
+.dev-empty-hint {
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--text-3);
+  max-width: 340px;
+}

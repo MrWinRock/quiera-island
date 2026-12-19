@@ -43,6 +43,7 @@ pub struct RawOutput {
     pub desc: String,
     pub form: DeviceForm,
     pub default: bool,
+    pub battery: Option<u8>,
 }
 
 pub struct RawApp {
@@ -76,6 +77,7 @@ pub struct Output {
     pub name: String,
     pub form: DeviceForm,
     pub default: bool,
+    pub battery: Option<u8>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -169,6 +171,7 @@ fn build(raw: RawControls) -> Controls {
             name,
             form: o.form,
             default: o.default,
+            battery: o.battery,
         })
         .collect();
     // The one in use first: it is the one people look for.
@@ -346,6 +349,7 @@ mod tests {
             desc: desc.into(),
             form: DeviceForm::Other,
             default: false,
+            battery: None,
         }
     }
 

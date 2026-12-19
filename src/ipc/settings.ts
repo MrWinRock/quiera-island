@@ -19,6 +19,7 @@ export const SHORTCUTS: Shortcut[] = ["Alt+Space", "Ctrl+Alt+Space", "Ctrl+Shift
 
 export type Theme = "midnight" | "ocean" | "forest" | "ember" | "graphite";
 export type ScreenAnchor = "left" | "center" | "right";
+export type TemperatureUnit = "celsius" | "fahrenheit";
 export interface SavedEntry { name: string; value: string }
 
 /** Mirrors `Settings` in `src-tauri/src/settings.rs`. */
@@ -56,6 +57,7 @@ export interface Settings {
   clipboard: { enabled: boolean; snippets: SavedEntry[] };
   peeks: { power: boolean; audioDevice: boolean; bluetooth: boolean; capsLock: boolean; volume: boolean };
   shelf: { keep: boolean };
+  weather: { location: string; latitude: number | null; longitude: number | null; unit: TemperatureUnit; showInIdle: boolean };
 }
 
 /** Mirrors `MonitorInfo` in `src-tauri/src/island/mod.rs`. */
@@ -80,6 +82,7 @@ export const DEFAULT_SETTINGS: Settings = {
   clipboard: { enabled: true, snippets: [] },
   peeks: { power: true, audioDevice: true, bluetooth: true, capsLock: true, volume: true },
   shelf: { keep: false },
+  weather: { location: "", latitude: null, longitude: null, unit: "celsius", showInIdle: true },
 };
 
 /**

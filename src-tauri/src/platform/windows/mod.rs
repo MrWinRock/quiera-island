@@ -4,11 +4,11 @@
 mod agent_pipe;
 mod agent_window;
 mod autostart;
-mod bluetooth;
 mod brightness;
 mod clipboard;
 mod controls;
 mod crash;
+mod devices;
 mod file_drop;
 mod fullscreen;
 mod island;
@@ -31,7 +31,6 @@ pub use agent_window::{
     agent_window, focus_window, process_running, short_path, window_in_front, window_title,
 };
 pub use autostart::set_autostart;
-pub use bluetooth::start_bluetooth_watch;
 pub(crate) use brightness::display_brightness;
 pub use clipboard::{start_clipboard_watch, write_clipboard};
 pub(crate) use controls::toggle_microphone;
@@ -40,6 +39,7 @@ pub use controls::{
     set_master_volume, set_radio,
 };
 pub use crash::install_crash_logger;
+pub use devices::read_device_batteries;
 pub use file_drop::watch_file_drops;
 pub(crate) use fullscreen::foreground_monitor_point;
 pub use island::reassert_topmost as raise_island;

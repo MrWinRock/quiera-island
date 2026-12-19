@@ -20,13 +20,15 @@ pub enum DeviceForm {
     Other,
 }
 
-/// What a Bluetooth device is, for its icon.
+/// What a Bluetooth or wireless device is, for its icon.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum BluetoothKind {
     Keyboard,
     Mouse,
     Gamepad,
+    Headphones,
+    Earbuds,
     Other,
 }
 
@@ -124,9 +126,7 @@ pub fn volume_percent(scalar: f32) -> u8 {
 
 pub fn start(handle: &AppHandle) {
     let handle = handle.clone();
-    let for_bluetooth = handle.clone();
     platform::start_peek_watch(move |peek| announce(&handle, peek));
-    platform::start_bluetooth_watch(move |peek| announce(&for_bluetooth, peek));
 }
 
 /// Shows a peek on the island.

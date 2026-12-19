@@ -42,3 +42,81 @@
   font-weight: 500;
   color: var(--text-2);
 }
+
+.clock-previews {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  margin-top: 10px;
+  padding: 0 16px;
+}
+
+.clock-preview {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 34px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 11px;
+  background: #141417;
+  color: var(--text-1);
+  font: 600 12px var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.clock-preview:hover {
+  background: #1c1c22;
+}
+
+.clock-preview-val {
+  font-size: 12.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  flex: none;
+}
+
+.clock-preview-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.clock-preview-sub {
+  flex: none;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.clock-preview-cal-icon {
+  display: grid;
+  place-items: center;
+  color: #0a84ff;
+  flex: none;
+}
+
+.clock-preview-join {
+  flex: none;
+  height: 22px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 11px;
+  background: #0a84ff;
+  color: #fff;
+  font: 600 11px var(--font-ui);
+  cursor: pointer;
+}
+
+.clock-preview-join:hover {
+  filter: brightness(1.12);
+}

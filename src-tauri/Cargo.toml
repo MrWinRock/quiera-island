@@ -1,6 +1,6 @@
 [package]
 name = "quiera"
-version = "0.3.3"
+version = "0.3.4"
 description = "An island at the top of your screen for media, quick controls and live activities."
 authors = ["Quiera contributors"]
 license = "GPL-3.0-or-later"
@@ -54,8 +54,11 @@ windows = { version = "0.62", features = [
 	"Storage_Streams",
 	"UI_Notifications",
 	"UI_Notifications_Management",
+	"Win32_Devices_DeviceAndDriverInstallation",
 	"Win32_Devices_FunctionDiscovery",
 	"Win32_Devices_Display",
+	"Win32_Devices_HumanInterfaceDevice",
+	"Win32_Devices_Properties",
 	"Win32_Foundation",
 	"Win32_Globalization",
 	"Win32_Graphics_Dxgi",
@@ -89,6 +92,7 @@ windows = { version = "0.62", features = [
 	"Win32_System_Variant",
 	"Win32_System_Wmi",
 	"Win32_UI_Input_KeyboardAndMouse",
+	"Win32_UI_Input_XboxController",
 	"Win32_UI_Shell_PropertiesSystem",
 	"Win32_System_RemoteDesktop",
 	"Win32_System_Threading",

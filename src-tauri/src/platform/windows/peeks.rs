@@ -427,6 +427,9 @@ fn form_from(value: u32) -> DeviceForm {
 /// (`DEVPKEY_Bluetooth_Battery`), looked up among the device nodes that
 /// share the audio endpoint's container. None when it reports none.
 fn battery_of(container: GUID) -> Option<u8> {
+    if let Some(level) = super::devices::bluetooth_battery_for_container(container) {
+        return Some(level);
+    }
     const BATTERY: &str = "{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2";
     let filter = HSTRING::from(format!("System.Devices.ContainerId:=\"{{{container:?}}}\""));
     let properties = IIterable::<HSTRING>::from(vec![HSTRING::from(BATTERY)]);

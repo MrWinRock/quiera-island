@@ -34,6 +34,7 @@ pub struct Settings {
     pub clipboard: Clipboard,
     pub peeks: Peeks,
     pub shelf: Shelf,
+    pub weather: Weather,
 }
 
 impl Default for Settings {
@@ -51,6 +52,7 @@ impl Default for Settings {
             clipboard: Clipboard::default(),
             peeks: Peeks::default(),
             shelf: Shelf::default(),
+            weather: Weather::default(),
         }
     }
 }
@@ -337,6 +339,38 @@ impl Default for Peeks {
 pub struct Shelf {
     /// Keeps the shelf's files (their paths) from one session to the next.
     pub keep: bool,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TemperatureUnit {
+    #[default]
+    Celsius,
+    Fahrenheit,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Weather {
+    /// Display city name; empty uses automatic IP geolocation.
+    pub location: String,
+    pub latitude: Option<f64>,
+    pub longitude: Option<f64>,
+    pub unit: TemperatureUnit,
+    /// Show temperature and icon beside the idle clock.
+    pub show_in_idle: bool,
+}
+
+impl Default for Weather {
+    fn default() -> Self {
+        Self {
+            location: String::new(),
+            latitude: None,
+            longitude: None,
+            unit: TemperatureUnit::Celsius,
+            show_in_idle: true,
+        }
+    }
 }
 
 /// The island's tabs: in which order, and which are hidden. Ids are

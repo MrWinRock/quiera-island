@@ -9,7 +9,9 @@ export function matchesSection(messages: Messages, id: Section, query: string) {
   const name = settings.sections[id];
   const extra: Partial<Record<Section, string[]>> = {
     appearance: ["fps", "refresh rate", "transparency", "midnight ocean forest ember graphite"],
-    tabs: Object.values(tabs),
+    tabs: [...Object.values(tabs), "battery", "translate", "currency", "math", "weather"],
+    weather: ["temperature", "celsius", "fahrenheit", "city", "forecast"],
+    peeks: ["battery", "mouse", "keyboard", "controller", "earbuds", "bluetooth"],
     general: [workflow.screenAnchor, workflow.followScreen],
     notifications: [workflow.quietApps],
     launcher: [workflow.quicklinks],

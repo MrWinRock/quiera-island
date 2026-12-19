@@ -5,7 +5,7 @@ export type RadioKind = "wifi" | "bluetooth";
 /** Mirrors `Controls` in `src-tauri/src/controls.rs`. */
 export interface Controls {
   radios: { kind: RadioKind; on: boolean }[];
-  outputs: { id: string; name: string; form: "headphones" | "headset" | "speakers" | "other"; default: boolean }[];
+  outputs: { id: string; name: string; form: "headphones" | "headset" | "speakers" | "other"; default: boolean; battery?: number | null }[];
   volume: { level: number; muted: boolean } | null;
   microphoneMuted: boolean | null;
   apps: { key: string; name: string; icon: string; level: number; muted: boolean }[];

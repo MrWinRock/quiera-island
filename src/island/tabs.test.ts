@@ -6,11 +6,11 @@ const ids = (order: string[]) => orderTabs(order).map((t) => t.id);
 
 describe("orderTabs", () => {
   it("keeps the default order when the settings give none", () => {
-    expect(ids([])).toEqual(["home", "timer", "calendar", "agents", "progress", "controls", "performance", "mirror", "notifications", "shelf", "clipboard"]);
+    expect(ids([])).toEqual(["home", "timer", "calendar", "weather", "tools", "agents", "progress", "controls", "devices", "performance", "mirror", "notifications", "shelf", "clipboard"]);
   });
 
   it("follows the settings, the tabs they omit after, home always first", () => {
-    expect(ids(["clipboard", "home", "controls"])).toEqual(["home", "clipboard", "controls", "timer", "calendar", "agents", "progress", "performance", "mirror", "notifications", "shelf"]);
+    expect(ids(["clipboard", "home", "controls"])).toEqual(["home", "clipboard", "controls", "timer", "calendar", "weather", "tools", "agents", "progress", "devices", "performance", "mirror", "notifications", "shelf"]);
   });
 
   it("ignores ids it does not know (a removed plugin)", () => {

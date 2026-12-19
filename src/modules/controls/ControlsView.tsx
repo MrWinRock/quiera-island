@@ -179,6 +179,11 @@ function OutputList({ outputs }: { outputs: Controls["outputs"] }) {
           >
             <OutputIcon form={o.form} />
             <span className="ctl-output-name">{o.name}</span>
+            {o.battery != null && (
+              <span className={`ctl-output-battery ${o.battery <= 15 ? "ctl-output-battery--low" : ""}`}>
+                {o.battery}%
+              </span>
+            )}
             {active && (
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="m5 12.5 4.5 4.5L19 7.5" />
@@ -277,6 +282,11 @@ export function ControlsView() {
           {current && <OutputIcon form={current.form} />}
           <span className="ctl-current-label">{t.output}</span>
           <span className="ctl-current-name">{current?.name ?? t.noOutput}</span>
+          {current?.battery != null && (
+            <span className={`ctl-output-battery ${current.battery <= 15 ? "ctl-output-battery--low" : ""}`}>
+              {current.battery}%
+            </span>
+          )}
           <Chevron open={outputsOpen} />
         </motion.button>
       )}

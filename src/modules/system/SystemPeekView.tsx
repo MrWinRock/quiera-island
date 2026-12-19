@@ -87,12 +87,14 @@ function DeviceGlyph({ form }: { form: string }) {
   );
 }
 
-/** A Bluetooth device's look: keyboard, mouse, controller, or the Bluetooth mark. */
+/** A Bluetooth or wireless device's look: keyboard, mouse, controller, audio, or Bluetooth mark. */
 function BluetoothGlyph({ device }: { device: string }) {
   const paths: Record<string, string> = {
     keyboard: "M4 7h16a1.5 1.5 0 0 1 1.5 1.5v7A1.5 1.5 0 0 1 20 17H4a1.5 1.5 0 0 1-1.5-1.5v-7A1.5 1.5 0 0 1 4 7Zm3 3.5h.01M10 10.5h.01M13 10.5h.01M16 10.5h.01M8 14h8",
     mouse: "M12 3.5a5.5 5.5 0 0 1 5.5 5.5v6a5.5 5.5 0 0 1-11 0V9A5.5 5.5 0 0 1 12 3.5Zm0 0v5",
     gamepad: "M7.5 8h9a4.5 4.5 0 0 1 4.3 5.8l-.9 3a2.3 2.3 0 0 1-3.9.8L14.5 16h-5l-1.5 1.6a2.3 2.3 0 0 1-3.9-.8l-.9-3A4.5 4.5 0 0 1 7.5 8Zm0 3v3m-1.5-1.5h3M15.5 11.5h.01M17.5 13.5h.01",
+    headphones: "M4 15v-3a8 8 0 0 1 16 0v3M4 15a2 2 0 0 1 2-2h1v7H6a2 2 0 0 1-2-2v-3Zm16 0a2 2 0 0 0-2-2h-1v7h1a2 2 0 0 0 2-2v-3Z",
+    earbuds: "M7.5 6.5a3 3 0 1 0 0 6h1.5v5.5a1.5 1.5 0 0 1-3 0v-2M16.5 6.5a3 3 0 1 1 0 6H15v5.5a1.5 1.5 0 0 0 3 0v-2",
     other: "M7 7.5l10 9-5 4.5v-18l5 4.5-10 9",
   };
   return (

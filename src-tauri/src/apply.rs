@@ -25,6 +25,9 @@ pub fn changed(app: &AppHandle, previous: &Settings, now: &Settings) {
     if previous.calendar.links != now.calendar.links {
         crate::calendar::links_changed(app);
     }
+    if previous.weather != now.weather {
+        crate::weather::settings_changed(app);
+    }
     if previous.general.start_with_windows != now.general.start_with_windows
         && let Err(e) = platform::set_autostart(now.general.start_with_windows)
     {

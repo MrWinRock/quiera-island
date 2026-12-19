@@ -1,7 +1,11 @@
-import type { CalendarEvent } from "../../ipc/calendar";
+import { useEffect, useState } from "react";
+import { checkCalendarLink, refreshCalendar, type CalendarEvent } from "../../ipc/calendar";
+import { setIslandKeyboard } from "../../ipc/island";
 import { openLink } from "../../ipc/notifications";
 import type { Size } from "../../island/geometry";
+import { updateSettings, useSettings } from "../../settings/store";
 import { localeOf, useLang, useT } from "../../i18n";
+import { RefreshIcon } from "../devices/icons";
 import { agenda, byDay, clock, minutesUntil } from "./format";
 import { useCalendarNow } from "./store";
 import "./calendar.css";
@@ -84,38 +88,135 @@ export function CalendarPeek({ event }: { event: CalendarEvent }) {
   );
 }
 
-/** The agenda tab: the coming events by day, each with its way in. */
+/** The agenda tab: the coming events by day, refresh, and inline Google Calendar setup when empty. */
 export function CalendarPanel({ events }: { events: readonly CalendarEvent[] }) {
-  const t = useT().calendar;
+  const messages = useT();
+  const t = messages.calendar;
+  const calSettings = messages.settings.calendar;
   const locale = localeOf(useLang());
   const now = useCalendarNow();
+  const links = useSettings().calendar.links;
+  const [refreshing, setRefreshing] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [checking, setChecking] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => () => setIslandKeyboard(false), []);
+
+  const doRefresh = () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    refreshCalendar()
+      .catch(ignore)
+      .finally(() => setTimeout(() => setRefreshing(false), 500));
+  };
+
+  const addLink = async () => {
+    const trimmed = draft.trim();
+    if (!trimmed || checking) return;
+    if (links.includes(trimmed)) {
+      setError(calSettings.already);
+      return;
+    }
+    setChecking(true);
+    setError(null);
+    try {
+      await checkCalendarLink(trimmed);
+      await updateSettings((s) => ({
+        ...s,
+        calendar: { ...s.calendar, links: [...s.calendar.links, trimmed] },
+      }));
+      setDraft("");
+      setIslandKeyboard(false);
+    } catch (e) {
+      setError(calSettings.failed(String(e)));
+    } finally {
+      setChecking(false);
+    }
+  };
+
   const days = byDay(agenda(events, now), now);
-  if (days.length === 0) return <div className="cal-empty">{t.empty}</div>;
   const dayName = (day: number, start: number) =>
     day === 0 ? t.today : day === 1 ? t.tomorrow : new Date(start).toLocaleDateString(locale, { weekday: "long", day: "numeric", month: "long" });
+
   return (
-    <div className="cal-panel">
-      {days.map(({ day, events: list }) => (
-        <section key={day} className="cal-day">
-          <h3 className="cal-day-name">{dayName(day, list[0].start)}</h3>
-          {list.map((e) => {
-            const live = e.start <= now && now < e.end;
-            return (
-              <div key={e.id} className={`cal-row ${live ? "cal-row--live" : ""}`}>
-                <span className="cal-bar" />
-                <span className="cal-time">{e.allDay ? t.allDay : clock(e.start, locale)}</span>
-                <span className="cal-text">
-                  <span className="cal-title">{e.title}</span>
-                  {(e.location || !e.allDay) && (
-                    <span className="cal-sub">{e.allDay ? e.location : `${clock(e.start, locale)} – ${clock(e.end, locale)}${e.location ? ` · ${e.location}` : ""}`}</span>
-                  )}
-                </span>
-                <Join event={e} />
-              </div>
-            );
-          })}
-        </section>
-      ))}
+    <div className="cal-panel" onClick={(e) => e.stopPropagation()}>
+      <div className="cal-header">
+        <span className="cal-header-title">{messages.tabs.calendar}</span>
+        {links.length > 0 && (
+          <button
+            className={`cal-refresh ${refreshing ? "cal-refresh--busy" : ""}`}
+            aria-label={t.refresh}
+            title={t.refresh}
+            disabled={refreshing}
+            onClick={doRefresh}
+          >
+            <RefreshIcon size={13} />
+          </button>
+        )}
+      </div>
+
+      {days.length === 0 ? (
+        links.length === 0 ? (
+          <div className="cal-setup">
+            <div className="cal-setup-title">{t.connectTitle}</div>
+            <div className="cal-setup-hint">{t.connectHint}</div>
+            <div className="cal-setup-row">
+              <input
+                className="cal-setup-input"
+                type="url"
+                value={draft}
+                placeholder={calSettings.placeholder}
+                aria-label={calSettings.placeholder}
+                onFocus={() => setIslandKeyboard(true)}
+                onBlur={() => setIslandKeyboard(false)}
+                onChange={(e) => {
+                  setDraft(e.target.value);
+                  setError(null);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    void addLink();
+                  }
+                }}
+              />
+              <button
+                className="cal-join"
+                disabled={checking || !draft.trim()}
+                onClick={() => void addLink()}
+              >
+                {checking ? calSettings.checking : calSettings.add}
+              </button>
+            </div>
+            {error && <div className="cal-setup-error">{error}</div>}
+          </div>
+        ) : (
+          <div className="cal-empty">{t.empty}</div>
+        )
+      ) : (
+        days.map(({ day, events: list }) => (
+          <section key={day} className="cal-day">
+            <h3 className="cal-day-name">{dayName(day, list[0].start)}</h3>
+            {list.map((e) => {
+              const live = e.start <= now && now < e.end;
+              return (
+                <div key={e.id} className={`cal-row ${live ? "cal-row--live" : ""}`}>
+                  <span className="cal-bar" />
+                  <span className="cal-time">{e.allDay ? t.allDay : clock(e.start, locale)}</span>
+                  <span className="cal-text">
+                    <span className="cal-title">{e.title}</span>
+                    {(e.location || !e.allDay) && (
+                      <span className="cal-sub">{e.allDay ? e.location : `${clock(e.start, locale)} – ${clock(e.end, locale)}${e.location ? ` · ${e.location}` : ""}`}</span>
+                    )}
+                  </span>
+                  <Join event={e} />
+                </div>
+              );
+            })}
+          </section>
+        ))
+      )}
     </div>
   );
 }

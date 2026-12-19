@@ -111,9 +111,100 @@
 
 .cal-panel {
   box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
   height: 100%;
-  padding: 10px 14px 10px;
+  padding: 4px 14px 10px;
   overflow: hidden;
+}
+
+.cal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 24px;
+  margin-bottom: 4px;
+  padding: 0 4px;
+  flex-shrink: 0;
+}
+
+.cal-header-title {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-3);
+}
+
+.cal-refresh {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.cal-refresh:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: var(--text-1);
+}
+
+.cal-refresh--busy svg {
+  animation: dev-spin 0.8s linear infinite;
+}
+
+.cal-setup {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: #141417;
+}
+
+.cal-setup-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-1);
+}
+
+.cal-setup-hint {
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--text-3);
+}
+
+.cal-setup-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.cal-setup-input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-1);
+  font: 500 11.5px var(--font-ui);
+  outline: none;
+  user-select: text;
+}
+
+.cal-setup-input:focus {
+  border-color: var(--cal);
+}
+
+.cal-setup-error {
+  font-size: 11px;
+  color: var(--danger);
 }
 
 .cal-day + .cal-day {

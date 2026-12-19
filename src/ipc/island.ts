@@ -49,3 +49,8 @@ export function onIslandRest(callback: () => void): Promise<UnlistenFn> {
 export function setIslandMemory(low: boolean): void {
   invoke("island_memory", { low }).catch(() => {});
 }
+
+/** Gives the island keyboard focus for text inputs, or restores it to the previous window. */
+export function setIslandKeyboard(take: boolean): void {
+  invoke("agents_keyboard", { take }).catch(() => {});
+}

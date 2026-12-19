@@ -4,9 +4,12 @@ import { NoteIcon } from "../modules/media/icons";
 import { ClipboardIcon } from "../modules/clipboard/icons";
 import { BellIcon } from "../modules/notifications/icons";
 import { SlidersIcon } from "../modules/controls/icons";
+import { BatteryTabIcon } from "../modules/devices/icons";
 import { TrayIcon } from "../modules/shelf/icons";
 import { TimerIcon } from "../modules/timer/TimerViews";
 import { CalendarIcon } from "../modules/calendar/CalendarViews";
+import { WeatherTabIcon } from "../modules/weather/icons";
+import { ToolsTabIcon } from "../modules/tools/ToolsView";
 import { MirrorIcon } from "../modules/mirror/MirrorView";
 import { AgentsIcon } from "../modules/agents/AgentsViews";
 import { ProgressIcon } from "../modules/progress/ProgressView";
@@ -36,12 +39,18 @@ export function tabFace(id: Tab, labels: Messages["tabs"], hasMedia: boolean): {
       return { label: labels.timer, icon: <TimerIcon size={17} /> };
     case "calendar":
       return { label: labels.calendar, icon: <CalendarIcon size={17} /> };
+    case "weather":
+      return { label: labels.weather, icon: <WeatherTabIcon size={17} /> };
+    case "tools":
+      return { label: labels.tools, icon: <ToolsTabIcon size={17} /> };
     case "agents":
       return { label: labels.agents, icon: <AgentsIcon size={17} /> };
     case "progress":
       return { label: labels.progress, icon: <ProgressIcon /> };
     case "controls":
       return { label: labels.controls, icon: <SlidersIcon size={17} /> };
+    case "devices":
+      return { label: labels.devices, icon: <BatteryTabIcon size={17} /> };
     case "performance":
       return { label: labels.performance, icon: <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden="true"><path d="M2 13h5l3-8 4 14 3-8 2 2h3" /></svg> };
     case "mirror":

@@ -5,7 +5,10 @@ import { closeLauncher, getLauncherApps, launchApp, openFile, openQuicklink, sea
 import { copyItem, copySnippet, searchClipboard, type ClipItem } from "../../ipc/clipboard";
 import { openLink } from "../../ipc/notifications";
 import { openSettings } from "../../ipc/settings";
+import { translateText } from "../../ipc/tools";
 import { arrivedLabel } from "../notifications/format";
+import { languageLabel, parseCurrencyQuery, parseTranslateQuery } from "../tools/convert";
+import { ensureRates, useRates } from "../tools/ratesStore";
 import { formatNumber } from "./calc";
 import { formatDuration } from "../timer/duration";
 import { primeChime } from "../timer/chime";
@@ -151,6 +154,30 @@ function Row({ result, selected, copied, agentMissing = false }: { result: Resul
           <span className="launch-hint">{copied ? t.copiedCheck : selected ? t.copy : t.calc}</span>
         </>
       );
+    case "unit":
+      return (
+        <>
+          <span className="launch-icon launch-icon--glyph">⇄</span>
+          <span className="launch-title launch-title--big">{result.formatted}</span>
+          <span className="launch-hint">{copied ? t.copiedCheck : selected ? t.copy : `${result.from} → ${result.to}`}</span>
+        </>
+      );
+    case "currency":
+      return (
+        <>
+          <span className="launch-icon launch-icon--glyph">$</span>
+          <span className="launch-title launch-title--big">{result.formatted}</span>
+          <span className="launch-hint">{copied ? t.copiedCheck : selected ? t.copy : `${result.from} → ${result.to}`}</span>
+        </>
+      );
+    case "translate":
+      return (
+        <>
+          <span className="launch-icon launch-icon--glyph">A</span>
+          <span className="launch-title">{result.loading ? messages.tools.translating : result.translated}</span>
+          <span className="launch-hint">{copied ? t.copiedCheck : selected && !result.loading ? t.copy : result.targetLabel}</span>
+        </>
+      );
     case "settings":
       return (
         <>
@@ -205,8 +232,11 @@ export function Launcher({ onRows }: { onRows(rows: number): void }) {
   const [feedback, setFeedback] = useState("");
   const [copied, setCopied] = useState<string | null>(null);
   const [clips, setClips] = useState<{ query: string; items: ClipItem[] } | null>(null);
+  const [trState, setTrState] = useState<{ query: string; translated: string; targetLabel: string; loading: boolean } | null>(null);
+  const { data: rates } = useRates();
   const { launcher, clipboard } = useSettings();
   const clipQuery = clipboardQuery(query);
+  const trQuery = useMemo(() => parseTranslateQuery(query), [query]);
   // The agent asked for is not installed: its row says so.
   const [missing, setMissing] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -215,6 +245,34 @@ export function Launcher({ onRows }: { onRows(rows: number): void }) {
   useEffect(() => {
     getLauncherApps().then(setApps).catch(ignore);
   }, []);
+
+  useEffect(() => {
+    if (parseCurrencyQuery(query, rates?.rates)) void ensureRates();
+  }, [query, rates?.rates]);
+
+  useEffect(() => {
+    if (!trQuery) {
+      setTrState(null);
+      return;
+    }
+    let live = true;
+    const raw = query.trim();
+    const label = languageLabel(trQuery.to);
+    setTrState({ query: raw, translated: "", targetLabel: label, loading: true });
+    const timer = setTimeout(() => {
+      translateText(trQuery.text, trQuery.from, trQuery.to)
+        .then((res) => {
+          if (live) setTrState({ query: raw, translated: res.translated, targetLabel: label, loading: false });
+        })
+        .catch(() => {
+          if (live) setTrState(null);
+        });
+    }, 280);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [query, trQuery]);
 
   // Files, once typing pauses; an answer for an older query is dropped.
   useEffect(() => {
@@ -269,11 +327,14 @@ export function Launcher({ onRows }: { onRows(rows: number): void }) {
   }, []);
 
   const fileHits = files.query === query.trim() ? files.hits : [];
+  const activeTr = trState && trState.query === query.trim() ? trState : null;
   const results = compose(query, apps, fileHits, usage, {
     quicklinks: launcher.quicklinks,
     snippets: clipboard.snippets,
     clips: clips && clips.query === clipQuery && clipboard.enabled ? clips.items : [],
     clipboardEnabled: clipboard.enabled,
+    rates: rates?.rates ?? null,
+    translation: activeTr ? { translated: activeTr.translated, targetLabel: activeTr.targetLabel, loading: activeTr.loading } : null,
   });
   const status = feedback || (clipQuery !== null && results.length === 0 && (!clipboard.enabled || clips?.query === clipQuery) ? t.noClips : "");
   const list = status ? results.slice(0, MAX_ROWS - 1) : results;
@@ -328,6 +389,21 @@ export function Launcher({ onRows }: { onRows(rows: number): void }) {
           .writeText(String(result.value))
           .then(confirmCopy)
           .catch(ignore);
+        break;
+      case "unit":
+      case "currency":
+        navigator.clipboard
+          .writeText(result.formatted)
+          .then(confirmCopy)
+          .catch(ignore);
+        break;
+      case "translate":
+        if (!result.loading && result.translated) {
+          navigator.clipboard
+            .writeText(result.translated)
+            .then(confirmCopy)
+            .catch(ignore);
+        }
         break;
       case "settings":
         openSettings()

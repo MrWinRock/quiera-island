@@ -13,7 +13,13 @@ import { useMedia } from "../modules/media/store";
 import { useMediaActivity } from "../modules/media/useMediaActivity";
 import { lyricsKind, useLyrics } from "../modules/media/lyrics";
 import { MediaActivity, MediaExpanded, MediaPeek, mediaSize } from "../modules/media/views";
-import { CLOCK_PANEL_SIZE, ClockPanel, IdleClock } from "../modules/clock/Clock";
+import { CLOCK_PANEL_SIZE, clockPanelSize, ClockPanel, IdleClock } from "../modules/clock/Clock";
+import { IDLE_WEATHER_SIZE, WEATHER_PANEL_SIZE } from "../modules/weather/format";
+import { startWeather, useWeather } from "../modules/weather/store";
+import { IdleWeatherPin, WeatherView } from "../modules/weather/WeatherView";
+import { TOOLS_PANEL_SIZE, ToolsView } from "../modules/tools/ToolsView";
+import type { WeatherSnapshot } from "../ipc/weather";
+import type { TemperatureUnit } from "../ipc/settings";
 import { shelfContentSize } from "../modules/shelf/format";
 import { ShelfView } from "../modules/shelf/ShelfView";
 import { startShelf, useShelf } from "../modules/shelf/store";
@@ -27,6 +33,9 @@ import { notificationsContentSize } from "../modules/notifications/format";
 import { NotificationsView } from "../modules/notifications/NotificationsView";
 import { startNotifications, useNotifications } from "../modules/notifications/store";
 import { ControlsView } from "../modules/controls/ControlsView";
+import { DevicesView } from "../modules/devices/DevicesView";
+import { devicesContentSize, lowBatteryCount } from "../modules/devices/format";
+import { startDevices, useDevices } from "../modules/devices/store";
 import { idlePinSize, PerformancePin, PerformanceView } from "../modules/performance/PerformanceView";
 import { monitor as performanceMonitor } from "../modules/performance/store";
 import type { Metric } from "../ipc/performance";
@@ -135,11 +144,13 @@ function viewFor(
   surface: Surface,
   state: { tab: Tab; dragging: boolean; peekId: string | null; welcome: boolean; timer: boolean; timerSet: boolean },
   calendar: { meeting: CalendarEvent | null; shown: boolean; coming: readonly CalendarEvent[] },
+  weather: { data: WeatherSnapshot | null; unit: TemperatureUnit; showInIdle: boolean },
   agents: AgentsView,
   progress: { active: ProgressItem | null; items: ProgressItem[]; open(): void },
   pin: Metric | null,
   hasMedia: boolean,
   onLauncherRows: (rows: number) => void,
+  onSelectTab: (tab: Tab) => void,
 ): { key: string; content: ReactNode } {
   const { tab, dragging, peekId, welcome, timer, timerSet } = state;
   switch (surface) {
@@ -154,6 +165,11 @@ function viewFor(
           <div className="clock-with-pin">
             <IdleClock />
             <PerformancePin metric={pin} />
+          </div>
+        ) : weather.showInIdle && weather.data ? (
+          <div className="clock-with-pin">
+            <IdleClock />
+            <IdleWeatherPin />
           </div>
         ) : <IdleClock />,
       };
@@ -185,6 +201,8 @@ function viewFor(
       if (tab === "timer") return { key: timerSet ? "expanded:timer" : "expanded:timer-pick", content: <TimerPanel /> };
       if (tab === "mirror") return { key: "expanded:mirror", content: <MirrorView /> };
       if (tab === "calendar") return { key: "expanded:calendar", content: <CalendarPanel events={calendar.coming} /> };
+      if (tab === "weather") return { key: "expanded:weather", content: <WeatherView /> };
+      if (tab === "tools") return { key: "expanded:tools", content: <ToolsView /> };
       if (tab === "agents") {
         const { rows, focus, steps } = agents.layout;
         return {
@@ -196,10 +214,24 @@ function viewFor(
       if (tab === "clipboard") return { key: "expanded:clipboard", content: <ClipboardView /> };
       if (tab === "notifications") return { key: "expanded:notifications", content: <NotificationsView /> };
       if (tab === "controls") return { key: "expanded:controls", content: <ControlsView /> };
+      if (tab === "devices") return { key: "expanded:devices", content: <DevicesView /> };
       if (tab === "performance") return { key: "expanded:performance", content: <PerformanceView /> };
       if (tab === "progress") return { key: "expanded:progress", content: <ProgressPanel items={progress.items} /> };
       if (welcome) return { key: "expanded:welcome", content: <WelcomeTour /> };
-      return hasMedia ? { key: "expanded:media", content: <MediaExpanded /> } : { key: "expanded:clock", content: <ClockPanel /> };
+      return hasMedia
+        ? { key: "expanded:media", content: <MediaExpanded /> }
+        : {
+            key: "expanded:clock",
+            content: (
+              <ClockPanel
+                weather={weather.data}
+                unit={weather.unit}
+                nextEvent={calendar.coming[0] ?? null}
+                onOpenWeather={() => onSelectTab("weather")}
+                onOpenCalendar={() => onSelectTab("calendar")}
+              />
+            ),
+          };
   }
 }
 
@@ -346,6 +378,11 @@ export function Island() {
   const notifItems = useNotifications();
   const controls = useControls();
   const outputsOpen = useOutputsOpen();
+  useEffect(() => startDevices(), []);
+  const { devices } = useDevices();
+  useEffect(() => startWeather(), []);
+  const weather = useWeather();
+  const weatherInIdle = settings.weather.showInIdle && !hiddenTabs.includes("weather") && weather.data !== null;
 
   // First launch: a welcome pill, then the tour when opened.
   useEffect(() => startWelcome(), []);
@@ -632,6 +669,7 @@ export function Island() {
     size = [mediaOpenSize.current.w, mediaOpenSize.current.h, 30];
   }
   if (surface === "idle" && pin) size = idlePinSize(pin);
+  else if (surface === "idle" && weatherInIdle) size = IDLE_WEATHER_SIZE;
   if (surface === "peek" && state.peek?.id.startsWith(SYSTEM_PEEK_PREFIX)) size = systemPeekSize(systemPeek);
   if (surface === "launcher") size = launcherSize(launcherRows);
   if (surface === "activity" && welcoming) size = WELCOME_PILL_SIZE;
@@ -652,7 +690,11 @@ export function Island() {
         : state.tab === "mirror"
         ? MIRROR_SIZE
         : state.tab === "calendar"
-        ? agendaSize(byDay(coming, Date.now()).length, coming.length)
+        ? agendaSize(byDay(coming, Date.now()).length, coming.length, settings.calendar.links.length > 0)
+        : state.tab === "weather"
+        ? WEATHER_PANEL_SIZE
+        : state.tab === "tools"
+        ? TOOLS_PANEL_SIZE
         : state.tab === "agents"
         ? agentsPanel.size
         : state.tab === "timer"
@@ -665,11 +707,13 @@ export function Island() {
               ? [...notificationsContentSize(notifItems.length), 26]
               : state.tab === "controls"
                 ? [...controlsContentSize(controls?.apps.length ?? 0, outputsOpen, brightness != null), 26]
-                : welcoming
+                : state.tab === "devices"
+                  ? [...devicesContentSize(devices.length), 26]
+                  : welcoming
                   ? WELCOME_SIZE
                   : hasMedia
                     ? (size ?? CLOCK_PANEL_SIZE)
-                    : (size ?? CLOCK_PANEL_SIZE);
+                    : clockPanelSize(weather.data !== null && !hiddenTabs.includes("weather"), coming.length > 0);
     size = showTabs ? [Math.max(w, 300, barWidth), h + TAB_BAR_HEIGHT, r] : [w, h, r];
   }
   const target = risen ? targetFor(surface, state.hovered || (near && passThrough), size) : RISEN;
@@ -695,6 +739,7 @@ export function Island() {
     surface,
     { tab: state.tab, dragging: state.dragging, peekId: state.peek?.id ?? null, welcome: welcoming && !reviewed, timer: timing && !reviewed, timerSet: hasTimer },
     { meeting, shown: meetingShown && !reviewed, coming },
+    { data: hiddenTabs.includes("weather") ? null : weather.data, unit: settings.weather.unit, showInIdle: weatherInIdle },
     {
       lead: agentLead,
       shown: agentsShown,
@@ -725,6 +770,7 @@ export function Island() {
     pin,
     hasMedia,
     setLauncherRows,
+    (tab) => dispatch({ type: "tab.select", tab }),
   );
   const content = risen ? view.content : null;
   const ease = [0.33, 1, 0.68, 1] as const;
@@ -756,7 +802,7 @@ export function Island() {
                 tab={state.tab}
                 hasMedia={hasMedia}
                 counts={tabCounts}
-                badges={{ agents: agentSessions.filter(needsYou).length }}
+                badges={{ agents: agentSessions.filter(needsYou).length, devices: lowBatteryCount(devices) }}
                 order={settings.tabs.order}
                 hidden={hiddenTabs}
                 onSelect={(tab) => dispatch({ type: "tab.select", tab })}

@@ -4,6 +4,7 @@ mod apply;
 mod calendar;
 mod clipboard;
 mod controls;
+mod devices;
 mod files;
 mod icon_cache;
 mod island;
@@ -21,8 +22,10 @@ mod settings;
 mod share;
 mod shelf;
 mod system;
+mod tools;
 mod tray;
 mod updates;
+mod weather;
 
 use platform::Capabilities;
 use tauri::Manager;
@@ -132,6 +135,7 @@ pub fn run() {
             system::start(app.handle());
             media::start(app.handle());
             peeks::start(app.handle());
+            devices::start(app.handle());
             clipboard::start(app.handle());
             notifications::start(app.handle());
             launcher::start(app.handle());
@@ -142,6 +146,7 @@ pub fn run() {
             apply::at_start(app.handle());
             updates::start(app.handle());
             calendar::start(app.handle());
+            weather::start(app.handle());
             agents::start(app.handle());
             Ok(())
         })
@@ -224,6 +229,13 @@ pub fn run() {
             controls::controls_set_brightness,
             controls::controls_set_app_volume,
             controls::controls_set_app_mute,
+            devices::devices_list,
+            devices::devices_refresh,
+            weather::weather_get,
+            weather::weather_refresh,
+            weather::weather_search_city,
+            tools::tools_translate,
+            tools::tools_rates,
             notifications::notifications_items,
             notifications::notification_open,
             notifications::notification_dismiss,
