@@ -53,7 +53,7 @@ function Toggle({ kind, on }: { kind: RadioKind; on: boolean }) {
 
 /**
  * Dedicated unobstructed range slider with a clear rail, fill, and tactile thumb.
- * Supports pointer drag, click-to-jump, mouse-wheel fine nudging, and arrow keys.
+ * Supports pointer drag, click-to-jump, and arrow keys without hijacking vertical scroll.
  */
 function TrackSlider({
   value,
@@ -77,7 +77,6 @@ function TrackSlider({
   const [dragging, setDragging] = useState(false);
   const railRef = useRef<HTMLDivElement>(null);
   const lastSend = useRef(0);
-  const lastWheel = useRef(0);
 
   const emit = (e: React.PointerEvent<HTMLDivElement>, force: boolean) => {
     const box = (railRef.current ?? e.currentTarget).getBoundingClientRect();
@@ -122,16 +121,6 @@ function TrackSlider({
         emit(e, true);
       }}
       onPointerCancel={() => setDragging(false)}
-      onWheel={(e) => {
-        e.stopPropagation();
-        const now = Date.now();
-        if (now - lastWheel.current < 35) return;
-        lastWheel.current = now;
-        const delta = e.deltaY < 0 ? 2 : -2;
-        const next = stepLevel(visual, delta);
-        onChange(next);
-        onCommit(next);
-      }}
       onKeyDown={(e) => {
         const step = e.shiftKey ? 1 : 5;
         const delta =

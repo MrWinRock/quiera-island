@@ -426,7 +426,7 @@
   padding: 0 8px;
   box-sizing: border-box;
   cursor: pointer;
-  touch-action: none;
+  touch-action: pan-y;
   outline: none;
 }
 
