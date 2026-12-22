@@ -56,7 +56,7 @@ import { WELCOME_PILL_SIZE, WELCOME_SIZE, WelcomePill, WelcomeTour } from "../mo
 import { TIMER_ACTIVITY_SIZE, TimerActivity, TimerPanel, timerPanelSize } from "../modules/timer/TimerViews";
 import { useTimer } from "../modules/timer/store";
 import { CALENDAR_ACTIVITY_SIZE, CALENDAR_PEEK_SIZE, CalendarActivity, CalendarPanel, CalendarPeek } from "../modules/calendar/CalendarViews";
-import { agenda, agendaSize, byDay, fitAgenda } from "../modules/calendar/format";
+import { agenda, CALENDAR_PANEL_SIZE, fitAgenda } from "../modules/calendar/format";
 import { startCalendar, useCalendarEvents, useNextMeeting } from "../modules/calendar/store";
 import type { CalendarEvent } from "../ipc/calendar";
 import { MIRROR_SIZE, MirrorView } from "../modules/mirror/MirrorView";
@@ -143,7 +143,7 @@ const UNBORN: ShellTarget = { ...BIRTH, fill: 0 };
 function viewFor(
   surface: Surface,
   state: { tab: Tab; dragging: boolean; peekId: string | null; welcome: boolean; timer: boolean; timerSet: boolean },
-  calendar: { meeting: CalendarEvent | null; shown: boolean; coming: readonly CalendarEvent[] },
+  calendar: { meeting: CalendarEvent | null; shown: boolean; coming: readonly CalendarEvent[]; all: readonly CalendarEvent[] },
   weather: { data: WeatherSnapshot | null; unit: TemperatureUnit; showInIdle: boolean },
   agents: AgentsView,
   progress: { active: ProgressItem | null; items: ProgressItem[]; open(): void },
@@ -200,7 +200,7 @@ function viewFor(
       // The wheels and the countdown crossfade.
       if (tab === "timer") return { key: timerSet ? "expanded:timer" : "expanded:timer-pick", content: <TimerPanel /> };
       if (tab === "mirror") return { key: "expanded:mirror", content: <MirrorView /> };
-      if (tab === "calendar") return { key: "expanded:calendar", content: <CalendarPanel events={calendar.coming} /> };
+      if (tab === "calendar") return { key: "expanded:calendar", content: <CalendarPanel events={calendar.all} /> };
       if (tab === "weather") return { key: "expanded:weather", content: <WeatherView /> };
       if (tab === "tools") return { key: "expanded:tools", content: <ToolsView /> };
       if (tab === "agents") {
@@ -690,7 +690,7 @@ export function Island() {
         : state.tab === "mirror"
         ? MIRROR_SIZE
         : state.tab === "calendar"
-        ? agendaSize(byDay(coming, Date.now()).length, coming.length, settings.calendar.links.length > 0)
+        ? CALENDAR_PANEL_SIZE
         : state.tab === "weather"
         ? WEATHER_PANEL_SIZE
         : state.tab === "tools"
@@ -706,7 +706,7 @@ export function Island() {
             : state.tab === "notifications"
               ? [...notificationsContentSize(notifItems.length), 26]
               : state.tab === "controls"
-                ? [...controlsContentSize(controls?.apps.length ?? 0, outputsOpen, brightness != null), 26]
+                ? [...controlsContentSize(controls?.apps.length ?? 0, outputsOpen, brightness != null, controls?.outputs.length ?? 3), 26]
                 : state.tab === "devices"
                   ? [...devicesContentSize(devices.length), 26]
                   : welcoming
@@ -738,7 +738,7 @@ export function Island() {
   const view = viewFor(
     surface,
     { tab: state.tab, dragging: state.dragging, peekId: state.peek?.id ?? null, welcome: welcoming && !reviewed, timer: timing && !reviewed, timerSet: hasTimer },
-    { meeting, shown: meetingShown && !reviewed, coming },
+    { meeting, shown: meetingShown && !reviewed, coming, all: calendarEvents },
     { data: hiddenTabs.includes("weather") ? null : weather.data, unit: settings.weather.unit, showInIdle: weatherInIdle },
     {
       lead: agentLead,

@@ -10,6 +10,8 @@ export interface CalendarEvent {
   end: number;
   allDay: boolean;
   location: string;
+  /** Optional event description / notes parsed from iCal. */
+  description?: string;
   /** The meeting's link, when it has one. */
   join: string | null;
   service: "teams" | "meet" | "zoom" | "webex" | null;

@@ -1,8 +1,8 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import * as ctl from "../../ipc/controls";
 import type { Controls, RadioKind } from "../../ipc/controls";
-import { levelAt, shownLevel } from "./format";
+import { levelAt, shownLevel, stepLevel } from "./format";
 import { BluetoothIcon, HeadphonesIcon, MicIcon, SpeakerIcon, SunIcon, WifiIcon } from "./icons";
 import { applyBrightness, refreshControls, setOutputsOpen, useBrightness, useControls, useOutputsOpen } from "./store";
 import { useT } from "../../i18n";
@@ -10,12 +10,12 @@ import "./controls.css";
 
 const ignore = () => {};
 /** Volume changes sent while dragging, at most this often. */
-const SEND_MS = 50;
+const SEND_MS = 45;
 const spring = { type: "spring", stiffness: 520, damping: 38 } as const;
 
 const RADIOS: Record<RadioKind, { label: string; icon: ReactNode }> = {
-  wifi: { label: "Wi-Fi", icon: <WifiIcon size={17} /> },
-  bluetooth: { label: "Bluetooth", icon: <BluetoothIcon size={17} /> },
+  wifi: { label: "Wi-Fi", icon: <WifiIcon size={15} /> },
+  bluetooth: { label: "Bluetooth", icon: <BluetoothIcon size={15} /> },
 };
 
 function Toggle({ kind, on }: { kind: RadioKind; on: boolean }) {
@@ -24,9 +24,10 @@ function Toggle({ kind, on }: { kind: RadioKind; on: boolean }) {
   const shown = pending ?? on;
   return (
     <motion.button
+      type="button"
       className={`ctl-toggle ${shown ? "ctl-toggle--on" : ""}`}
       aria-pressed={shown}
-      whileTap={{ scale: 0.96 }}
+      whileTap={{ scale: 0.97 }}
       transition={spring}
       onClick={(e) => {
         e.stopPropagation();
@@ -51,81 +52,117 @@ function Toggle({ kind, on }: { kind: RadioKind; on: boolean }) {
 }
 
 /**
- * A volume as a pill to drag anywhere on, filled to its level, with its
- * label inside. Sends while dragging (without flooding) and on release.
+ * Dedicated unobstructed range slider with a clear rail, fill, and tactile thumb.
+ * Supports pointer drag, click-to-jump, mouse-wheel fine nudging, and arrow keys.
  */
-function PillSlider({
-  level,
-  muted,
+function TrackSlider({
+  value,
+  muted = false,
   label,
-  big = false,
+  tone = "accent",
+  compact = false,
   commitOnly = false,
-  onLevel,
-  children,
+  onChange,
+  onCommit,
 }: {
-  level: number;
-  muted: boolean;
+  value: number;
+  muted?: boolean;
   label: string;
-  big?: boolean;
+  tone?: "accent" | "amber" | "app";
+  compact?: boolean;
   commitOnly?: boolean;
-  onLevel(level: number): void;
-  children: ReactNode;
+  onChange(level: number): void;
+  onCommit(level: number): void;
 }) {
-  const t = useT().controls;
-  const [local, setLocal] = useState<{ level: number; at: number }>();
   const [dragging, setDragging] = useState(false);
-  const last = useRef(0);
-  const value = muted ? 0 : shownLevel(level, local, Date.now());
+  const railRef = useRef<HTMLDivElement>(null);
+  const lastSend = useRef(0);
+  const lastWheel = useRef(0);
 
-  const set = (e: React.PointerEvent<HTMLDivElement>, force: boolean) => {
-    const box = e.currentTarget.getBoundingClientRect();
+  const emit = (e: React.PointerEvent<HTMLDivElement>, force: boolean) => {
+    const box = (railRef.current ?? e.currentTarget).getBoundingClientRect();
     const next = levelAt(e.clientX, box.left, box.width);
-    setLocal({ level: next, at: Date.now() });
-    if (force || (!commitOnly && Date.now() - last.current >= SEND_MS)) {
-      last.current = Date.now();
-      onLevel(next);
+    onChange(next);
+    if (force || (!commitOnly && Date.now() - lastSend.current >= SEND_MS)) {
+      lastSend.current = Date.now();
+      onCommit(next);
     }
   };
 
+  const visual = muted ? 0 : value;
+
   return (
     <div
-      className={`ctl-pill ${big ? "ctl-pill--big" : ""} ${muted ? "ctl-pill--muted" : ""} ${dragging ? "ctl-pill--drag" : ""}`}
+      className={[
+        "ctl-track-wrap",
+        `ctl-track-wrap--${tone}`,
+        compact && "ctl-track-wrap--compact",
+        muted && "ctl-track-wrap--muted",
+        dragging && "ctl-track-wrap--drag",
+      ]
+        .filter(Boolean)
+        .join(" ")}
       role="slider"
       aria-label={label}
       aria-valuemin={0}
       aria-valuemax={100}
-      aria-valuenow={value}
+      aria-valuenow={visual}
       tabIndex={0}
       onClick={(e) => e.stopPropagation()}
       onPointerDown={(e) => {
         e.stopPropagation();
         e.currentTarget.setPointerCapture(e.pointerId);
         setDragging(true);
-        set(e, false);
+        emit(e, false);
       }}
-      onPointerMove={(e) => dragging && set(e, false)}
+      onPointerMove={(e) => dragging && emit(e, false)}
       onPointerUp={(e) => {
         if (!dragging) return;
         setDragging(false);
-        set(e, true);
+        emit(e, true);
       }}
-      onPointerCancel={() => { setDragging(false); setLocal(undefined); }}
+      onPointerCancel={() => setDragging(false)}
+      onWheel={(e) => {
+        e.stopPropagation();
+        const now = Date.now();
+        if (now - lastWheel.current < 35) return;
+        lastWheel.current = now;
+        const delta = e.deltaY < 0 ? 2 : -2;
+        const next = stepLevel(visual, delta);
+        onChange(next);
+        onCommit(next);
+      }}
       onKeyDown={(e) => {
-        const step = e.key === "ArrowRight" || e.key === "ArrowUp" ? 5 : e.key === "ArrowLeft" || e.key === "ArrowDown" ? -5 : 0;
-        if (!step) return;
+        const step = e.shiftKey ? 1 : 5;
+        const delta =
+          e.key === "ArrowRight" || e.key === "ArrowUp"
+            ? step
+            : e.key === "ArrowLeft" || e.key === "ArrowDown"
+              ? -step
+              : 0;
+        if (!delta) return;
         e.preventDefault();
-        const next = Math.min(Math.max(value + step, 0), 100);
-        setLocal({ level: next, at: Date.now() });
-        onLevel(next);
+        const next = stepLevel(visual, delta);
+        onChange(next);
+        onCommit(next);
       }}
     >
-      <span className="ctl-pill-fill" style={{ width: `${value}%` }} />
-      <span className="ctl-pill-content">
-        {children}
-        <span className="ctl-pill-value">{muted ? t.muted : value}</span>
-      </span>
+      <div className="ctl-track-inner" ref={railRef}>
+        <div className="ctl-track-rail">
+          <span className="ctl-track-fill" style={{ width: `${visual}%` }} />
+        </div>
+        <span className="ctl-track-thumb" style={{ left: `${visual}%` }} />
+      </div>
     </div>
   );
+}
+
+/** Manages optimistic local state for a level while the OS catches up. */
+function useOptimisticLevel(systemLevel: number) {
+  const [local, setLocal] = useState<{ level: number; at: number }>();
+  const shown = shownLevel(systemLevel, local, Date.now());
+  const preview = (level: number) => setLocal({ level, at: Date.now() });
+  return { shown, preview };
 }
 
 function OutputIcon({ form, size = 15 }: { form: string; size?: number }) {
@@ -134,7 +171,19 @@ function OutputIcon({ form, size = 15 }: { form: string; size?: number }) {
 
 function Chevron({ open }: { open: boolean }) {
   return (
-    <motion.svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" animate={{ rotate: open ? 180 : 0 }} transition={spring} aria-hidden="true">
+    <motion.svg
+      width="12"
+      height="12"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      animate={{ rotate: open ? 180 : 0 }}
+      transition={spring}
+      aria-hidden="true"
+    >
       <path d="m6 9 6 6 6-6" />
     </motion.svg>
   );
@@ -149,89 +198,281 @@ function AppIcon({ src, name }: { src: string; name: string }) {
   );
 }
 
-function OutputList({ outputs }: { outputs: Controls["outputs"] }) {
+function OutputDropdown({ outputs }: { outputs: Controls["outputs"] }) {
+  const t = useT().controls;
   const [chosen, setChosen] = useState<string | null>(null);
   return (
-    <div className="ctl-list">
-      {outputs.map((o) => {
-        const active = chosen ? chosen === o.id : o.default;
-        return (
-          <motion.button
-            key={o.id}
-            layout="position"
-            className={`ctl-output ${active ? "ctl-output--on" : ""}`}
-            title={o.name}
-            whileTap={{ scale: 0.98 }}
+    <motion.div
+      key="outputs-dropdown"
+      className="ctl-dropdown"
+      role="listbox"
+      aria-label={t.outputs}
+      initial={{ opacity: 0, height: 0 }}
+      animate={{ opacity: 1, height: "auto" }}
+      exit={{ opacity: 0, height: 0 }}
+      transition={{ duration: 0.16, ease: [0.33, 1, 0.68, 1] }}
+    >
+      <div className="ctl-dropdown-inner">
+        {outputs.map((o) => {
+          const active = chosen ? chosen === o.id : o.default;
+          const kindLabel = t.deviceKind[o.form] ?? t.deviceKind.other;
+          return (
+            <button
+              key={o.id}
+              type="button"
+              role="option"
+              aria-selected={active}
+              className={`ctl-output ${active ? "ctl-output--on" : ""}`}
+              title={o.name}
+              onClick={(e) => {
+                e.stopPropagation();
+                setChosen(o.id);
+                ctl
+                  .setOutput(o.id)
+                  .catch(ignore)
+                  .finally(() => {
+                    refreshControls();
+                    setTimeout(() => {
+                      setChosen(null);
+                      setOutputsOpen(false);
+                    }, 260);
+                  });
+              }}
+            >
+              <span className={`ctl-output-badge ${active ? "ctl-output-badge--on" : ""}`}>
+                <OutputIcon form={o.form} size={14} />
+              </span>
+              <span className="ctl-output-info">
+                <span className="ctl-output-name">{o.name}</span>
+                <span className="ctl-output-kind">{kindLabel}</span>
+              </span>
+              {o.battery != null && (
+                <span className={`ctl-output-battery ${o.battery <= 15 ? "ctl-output-battery--low" : ""}`}>
+                  {o.battery}%
+                </span>
+              )}
+              {active && (
+                <span className="ctl-output-check" aria-label={t.activeDevice}>
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="m5 12.5 4.5 4.5L19 7.5" />
+                  </svg>
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+    </motion.div>
+  );
+}
+
+function MasterVolume({ level, muted }: { level: number; muted: boolean }) {
+  const t = useT().controls;
+  const { shown, preview } = useOptimisticLevel(level);
+  const display = muted ? 0 : shown;
+
+  const commit = (next: number) => {
+    if (muted && next > 0) {
+      ctl.setMute(false).catch(ignore);
+    }
+    ctl.setVolume(next).catch(ignore);
+  };
+
+  const nudge = (delta: number) => {
+    const next = stepLevel(display, delta);
+    preview(next);
+    commit(next);
+  };
+
+  return (
+    <div className="ctl-vol-block">
+      <div className="ctl-vol-head">
+        <div className="ctl-vol-title-wrap">
+          <button
+            type="button"
+            className={`ctl-mute-btn ${muted ? "ctl-mute-btn--muted" : ""}`}
+            aria-label={muted ? t.unmute : t.mute}
+            title={muted ? t.unmute : t.mute}
             onClick={(e) => {
               e.stopPropagation();
-              setChosen(o.id);
-              ctl
-                .setOutput(o.id)
-                .catch(ignore)
-                .finally(() => {
-                  refreshControls();
-                  setTimeout(() => {
-                    setChosen(null);
-                    setOutputsOpen(false);
-                  }, 350);
-                });
+              ctl.setMute(!muted).catch(ignore).finally(refreshControls);
             }}
           >
-            <OutputIcon form={o.form} />
-            <span className="ctl-output-name">{o.name}</span>
-            {o.battery != null && (
-              <span className={`ctl-output-battery ${o.battery <= 15 ? "ctl-output-battery--low" : ""}`}>
-                {o.battery}%
-              </span>
-            )}
-            {active && (
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="m5 12.5 4.5 4.5L19 7.5" />
-              </svg>
-            )}
-          </motion.button>
-        );
-      })}
+            <SpeakerIcon size={15} muted={muted} />
+          </button>
+          <span className="ctl-vol-label">{t.volume}</span>
+        </div>
+
+        <div className="ctl-stepper">
+          <button
+            type="button"
+            className="ctl-step-btn"
+            aria-label={t.volumeDown}
+            title="-5%"
+            onClick={(e) => {
+              e.stopPropagation();
+              nudge(-5);
+            }}
+          >
+            −
+          </button>
+          <span className={`ctl-vol-val ${muted ? "ctl-vol-val--muted" : ""}`}>
+            {muted ? t.muted : `${shown}%`}
+          </span>
+          <button
+            type="button"
+            className="ctl-step-btn"
+            aria-label={t.volumeUp}
+            title="+5%"
+            onClick={(e) => {
+              e.stopPropagation();
+              nudge(5);
+            }}
+          >
+            +
+          </button>
+        </div>
+      </div>
+
+      <TrackSlider
+        value={shown}
+        muted={muted}
+        label={t.volume}
+        tone="accent"
+        onChange={preview}
+        onCommit={commit}
+      />
     </div>
   );
 }
 
-function AppList({ apps }: { apps: Controls["apps"] }) {
+function BrightnessCard({ level, onError }: { level: number; onError(): void }) {
+  const messages = useT();
+  const t = messages.controls;
+  const w = messages.workflow;
+  const { shown, preview } = useOptimisticLevel(level);
+
+  const commit = (next: number) => {
+    applyBrightness(next).catch(onError);
+  };
+
+  const nudge = (delta: number) => {
+    const next = stepLevel(shown, delta);
+    preview(next);
+    commit(next);
+  };
+
+  return (
+    <div className="ctl-bright-card">
+      <span className="ctl-bright-icon">
+        <SunIcon size={15} />
+      </span>
+      <span className="ctl-bright-label">{w.brightness}</span>
+      <div className="ctl-bright-slider">
+        <TrackSlider
+          value={shown}
+          label={w.brightness}
+          tone="amber"
+          compact
+          commitOnly
+          onChange={preview}
+          onCommit={commit}
+        />
+      </div>
+      <div className="ctl-stepper ctl-stepper--sm">
+        <button
+          type="button"
+          className="ctl-step-btn"
+          aria-label={t.brightnessDown}
+          onClick={(e) => {
+            e.stopPropagation();
+            nudge(-5);
+          }}
+        >
+          −
+        </button>
+        <span className="ctl-vol-val">{shown}%</span>
+        <button
+          type="button"
+          className="ctl-step-btn"
+          aria-label={t.brightnessUp}
+          onClick={(e) => {
+            e.stopPropagation();
+            nudge(5);
+          }}
+        >
+          +
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function AppRow({ app }: { app: Controls["apps"][number] }) {
   const t = useT().controls;
+  const { shown, preview } = useOptimisticLevel(app.level);
+
+  const commit = (next: number) => {
+    if (app.muted && next > 0) {
+      ctl.setAppMute(app.key, false).catch(ignore);
+    }
+    ctl.setAppVolume(app.key, next).catch(ignore);
+  };
+
+  return (
+    <motion.div
+      layout="position"
+      className={`ctl-app-row ${app.muted ? "ctl-app-row--muted" : ""}`}
+      initial={{ opacity: 0, y: 4 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0 }}
+      transition={spring}
+    >
+      <button
+        type="button"
+        className={`ctl-app-mute ${app.muted ? "ctl-app-mute--muted" : ""}`}
+        title={app.muted ? t.unmuteApp(app.name) : t.muteApp(app.name)}
+        aria-label={app.muted ? t.unmuteApp(app.name) : t.muteApp(app.name)}
+        onClick={(e) => {
+          e.stopPropagation();
+          ctl.setAppMute(app.key, !app.muted).catch(ignore).finally(refreshControls);
+        }}
+      >
+        <AppIcon src={app.icon} name={app.name} />
+        {app.muted && <span className="ctl-app-mute-dot" aria-hidden="true" />}
+      </button>
+      <span className="ctl-app-name" title={app.name}>{app.name}</span>
+      <div className="ctl-app-slider">
+        <TrackSlider
+          value={shown}
+          muted={app.muted}
+          label={t.appVolume(app.name)}
+          tone="app"
+          compact
+          onChange={preview}
+          onCommit={commit}
+        />
+      </div>
+      <span className={`ctl-app-val ${app.muted ? "ctl-app-val--muted" : ""}`}>
+        {app.muted ? t.muted : `${shown}%`}
+      </span>
+    </motion.div>
+  );
+}
+
+function AppList({ apps }: { apps: Controls["apps"] }) {
   return (
     <div className="ctl-list">
       <AnimatePresence initial={false}>
         {apps.map((a) => (
-          <motion.div
-            key={a.key}
-            layout="position"
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0 }}
-            transition={spring}
-          >
-            <PillSlider level={a.level} muted={a.muted} label={t.appVolume(a.name)} onLevel={(l) => ctl.setAppVolume(a.key, l).catch(ignore)}>
-              <button
-                className="ctl-pill-icon"
-                title={a.muted ? t.unmuteApp(a.name) : t.muteApp(a.name)}
-                onPointerDown={(e) => e.stopPropagation()}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  ctl.setAppMute(a.key, !a.muted).catch(ignore).finally(refreshControls);
-                }}
-              >
-                <AppIcon src={a.icon} name={a.name} />
-              </button>
-              <span className="ctl-pill-label">{a.name}</span>
-            </PillSlider>
-          </motion.div>
+          <AppRow key={a.key} app={a} />
         ))}
       </AnimatePresence>
     </div>
   );
 }
 
-/** The Controls tab: radios, audio output, master and app volumes. */
+/** The Controls tab: radios, unified audio output dropdown + master volume, brightness, and app mixer. */
 export function ControlsView() {
   const messages = useT();
   const t = messages.controls;
@@ -240,97 +481,121 @@ export function ControlsView() {
   const brightness = useBrightness();
   const outputsOpen = useOutputsOpen();
   const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    if (!outputsOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        setOutputsOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [outputsOpen]);
+
   if (!controls) return <div className="ctl" />;
   const { radios, outputs, volume, apps, microphoneMuted } = controls;
   const current = outputs.find((o) => o.default);
 
   return (
-    <div className="ctl">
+    <div className="ctl" onClick={(e) => e.stopPropagation()}>
       <div className="ctl-toggles">
         {radios.map((r) => (
           <Toggle key={r.kind} kind={r.kind} on={r.on} />
         ))}
-        {microphoneMuted != null && <button
-          className={`ctl-toggle ${microphoneMuted ? "" : "ctl-toggle--on"}`}
-          aria-pressed={microphoneMuted}
-          aria-label={w.microphone}
-          title={`${w.microphone} · Ctrl+Alt+M`}
-          onClick={(event) => {
-            event.stopPropagation();
-            setFailed(false);
-            ctl.toggleMicrophone().catch(() => setFailed(true)).finally(refreshControls);
-          }}
-        >
-          <span className="ctl-toggle-icon"><MicIcon size={17} muted={microphoneMuted} /></span>
-          <span className="ctl-toggle-text">
-            <span className="ctl-toggle-label">{w.microphone}</span>
-            <span className="ctl-toggle-state">{microphoneMuted ? t.muted : t.on}</span>
-          </span>
-        </button>}
-      </div>
-
-      {outputs.length > 0 && (
-        <motion.button
-          className={`ctl-current ${outputsOpen ? "ctl-current--open" : ""}`}
-          whileTap={{ scale: 0.98 }}
-          transition={spring}
-          onClick={(e) => {
-            e.stopPropagation();
-            setOutputsOpen(!outputsOpen);
-          }}
-        >
-          {current && <OutputIcon form={current.form} />}
-          <span className="ctl-current-label">{t.output}</span>
-          <span className="ctl-current-name">{current?.name ?? t.noOutput}</span>
-          {current?.battery != null && (
-            <span className={`ctl-output-battery ${current.battery <= 15 ? "ctl-output-battery--low" : ""}`}>
-              {current.battery}%
-            </span>
-          )}
-          <Chevron open={outputsOpen} />
-        </motion.button>
-      )}
-      {brightness !== null && <PillSlider level={brightness} muted={false} label={w.brightness} commitOnly onLevel={(level) => {
-        setFailed(false);
-        applyBrightness(level).catch(() => setFailed(true));
-      }}>
-        <SunIcon size={17} />
-        <span className="ctl-pill-label">{w.brightness}</span>
-      </PillSlider>}
-      {failed && <div className="ctl-error" role="alert">{w.controlFailed}</div>}
-
-      {volume && (
-        <PillSlider big level={volume.level} muted={volume.muted} label={t.volume} onLevel={(l) => ctl.setVolume(l).catch(ignore)}>
-          <button
-            className="ctl-pill-icon"
-            aria-label={volume.muted ? t.unmute : t.mute}
-            onPointerDown={(e) => e.stopPropagation()}
-            onClick={(e) => {
-              e.stopPropagation();
-              ctl.setMute(!volume.muted).catch(ignore).finally(refreshControls);
+        {microphoneMuted != null && (
+          <motion.button
+            type="button"
+            className={`ctl-toggle ${microphoneMuted ? "ctl-toggle--muted" : "ctl-toggle--on"}`}
+            aria-pressed={!microphoneMuted}
+            aria-label={w.microphone}
+            title={`${w.microphone} · Ctrl+Alt+M`}
+            whileTap={{ scale: 0.97 }}
+            transition={spring}
+            onClick={(event) => {
+              event.stopPropagation();
+              setFailed(false);
+              ctl.toggleMicrophone().catch(() => setFailed(true)).finally(refreshControls);
             }}
           >
-            <SpeakerIcon size={17} muted={volume.muted} />
-          </button>
-          <span className="ctl-pill-label">{t.volume}</span>
-        </PillSlider>
+            <span className="ctl-toggle-icon">
+              <MicIcon size={15} muted={microphoneMuted} />
+            </span>
+            <span className="ctl-toggle-text">
+              <span className="ctl-toggle-label">{w.microphone}</span>
+              <span className="ctl-toggle-state">{microphoneMuted ? t.muted : t.on}</span>
+            </span>
+          </motion.button>
+        )}
+      </div>
+
+      <div className="ctl-audio-card">
+        {outputs.length > 0 && (
+          <div className="ctl-output-wrap">
+            <button
+              type="button"
+              className={`ctl-current ${outputsOpen ? "ctl-current--open" : ""}`}
+              aria-expanded={outputsOpen}
+              aria-haspopup="listbox"
+              onClick={(e) => {
+                e.stopPropagation();
+                setOutputsOpen(!outputsOpen);
+              }}
+            >
+              <span className="ctl-current-badge">
+                {current ? <OutputIcon form={current.form} size={14} /> : <SpeakerIcon size={14} />}
+              </span>
+              <span className="ctl-current-text">
+                <span className="ctl-current-label">{t.output}</span>
+                <span className="ctl-current-name">{current?.name ?? t.noOutput}</span>
+              </span>
+              {current?.battery != null && (
+                <span className={`ctl-output-battery ${current.battery <= 15 ? "ctl-output-battery--low" : ""}`}>
+                  {current.battery}%
+                </span>
+              )}
+              {outputs.length > 1 && (
+                <span className="ctl-output-count">{outputs.length}</span>
+              )}
+              <span className="ctl-current-chevron">
+                <Chevron open={outputsOpen} />
+              </span>
+            </button>
+
+            <AnimatePresence initial={false}>
+              {outputsOpen && <OutputDropdown outputs={outputs} />}
+            </AnimatePresence>
+          </div>
+        )}
+
+        {outputs.length > 0 && volume && <div className="ctl-divider" />}
+
+        {volume && <MasterVolume level={volume.level} muted={volume.muted} />}
+      </div>
+
+      {brightness !== null && (
+        <BrightnessCard
+          level={brightness}
+          onError={() => setFailed(true)}
+        />
       )}
 
-      <AnimatePresence mode="wait" initial={false}>
-        {outputsOpen ? (
-          <motion.div key="outputs" className="ctl-section" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.16 }}>
-            <div className="ctl-caption">{t.outputs}</div>
-            <OutputList outputs={outputs} />
-          </motion.div>
-        ) : (
-          apps.length > 0 && (
-            <motion.div key="apps" className="ctl-section" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 6 }} transition={{ duration: 0.16 }}>
-              <div className="ctl-caption">{t.apps}</div>
-              <AppList apps={apps} />
-            </motion.div>
-          )
-        )}
-      </AnimatePresence>
+      {failed && (
+        <div className="ctl-error" role="alert">
+          {w.controlFailed}
+        </div>
+      )}
+
+      {!outputsOpen && apps.length > 0 && (
+        <div className="ctl-section">
+          <div className="ctl-caption-row">
+            <span className="ctl-caption">{t.apps}</span>
+            <span className="ctl-caption-count">{apps.length}</span>
+          </div>
+          <AppList apps={apps} />
+        </div>
+      )}
     </div>
   );
 }

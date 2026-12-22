@@ -559,7 +559,24 @@ function Calendar({ settings, save }: { settings: Settings; save: ReturnType<typ
           <Choice
             value={String(settings.calendar.remindMinutes)}
             onChange={(v) => save((s) => ({ ...s, calendar: { ...s.calendar, remindMinutes: Number(v) } }))}
-            options={["5", "10", "15"].map((v) => ({ value: v, label: t.minutes(Number(v)) }))}
+            options={["5", "10", "15", "30"].map((v) => ({ value: v, label: t.minutes(Number(v)) }))}
+          />
+        </Row>
+        <Row title={t.weekStart} description={t.weekStartHint}>
+          <Choice
+            value={settings.calendar.weekStart}
+            onChange={(weekStart) => save((s) => ({ ...s, calendar: { ...s.calendar, weekStart } }))}
+            options={[
+              { value: "monday", label: t.monday },
+              { value: "sunday", label: t.sunday },
+            ]}
+          />
+        </Row>
+        <Row title={t.showWeekNumbers} description={t.showWeekNumbersHint}>
+          <Toggle
+            label={t.showWeekNumbers}
+            on={settings.calendar.showWeekNumbers}
+            onChange={(showWeekNumbers) => save((s) => ({ ...s, calendar: { ...s.calendar, showWeekNumbers } }))}
           />
         </Row>
       </Group>

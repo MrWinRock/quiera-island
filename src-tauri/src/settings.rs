@@ -383,6 +383,14 @@ pub struct Tabs {
     pub hidden: Vec<String>,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WeekStart {
+    #[default]
+    Monday,
+    Sunday,
+}
+
 /// The calendar: its iCal links (secret: never logged), and how long before
 /// a meeting the island says so.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -390,6 +398,8 @@ pub struct Tabs {
 pub struct Calendar {
     pub links: Vec<String>,
     pub remind_minutes: u32,
+    pub week_start: WeekStart,
+    pub show_week_numbers: bool,
 }
 
 impl Default for Calendar {
@@ -397,6 +407,8 @@ impl Default for Calendar {
         Self {
             links: Vec::new(),
             remind_minutes: 10,
+            week_start: WeekStart::Monday,
+            show_week_numbers: false,
         }
     }
 }

@@ -20,6 +20,7 @@ export const SHORTCUTS: Shortcut[] = ["Alt+Space", "Ctrl+Alt+Space", "Ctrl+Shift
 export type Theme = "midnight" | "ocean" | "forest" | "ember" | "graphite";
 export type ScreenAnchor = "left" | "center" | "right";
 export type TemperatureUnit = "celsius" | "fahrenheit";
+export type WeekStart = "monday" | "sunday";
 export interface SavedEntry { name: string; value: string }
 
 /** Mirrors `Settings` in `src-tauri/src/settings.rs`. */
@@ -47,8 +48,8 @@ export interface Settings {
   /** The island's tabs: their order (empty: the default one) and the hidden ones. */
   tabs: { order: string[]; hidden: string[] };
   performance: { pin: Metric | null };
-  /** iCal links (secret), and how long before a meeting the island says so. */
-  calendar: { links: string[]; remindMinutes: number };
+  /** iCal links (secret), reminder lead time, and month view display preferences. */
+  calendar: { links: string[]; remindMinutes: number; weekStart: WeekStart; showWeekNumbers: boolean };
   /** AI agents: answering their permissions from the island; Claude Code offered once. */
   agents: { approve: boolean; claudeAsked: boolean; usage: boolean; usageAlert: boolean; sound: boolean };
   launcher: { enabled: boolean; shortcut: Shortcut; indexFiles: boolean; quicklinks: SavedEntry[] };
@@ -74,7 +75,7 @@ export const DEFAULT_SETTINGS: Settings = {
   general: { startWithWindows: false, screen: null, followActiveWindow: false, screenAnchors: {}, hideInFullscreen: true, openOnHover: true, passThrough: true, islandShortcut: { ctrl: true, alt: true, shift: false, win: false, key: 0x49, label: "Ctrl+Alt+I", double: false }, motion: "system", checkUpdates: true, theme: "midnight", accent: "", opacity: 100, mediaFps: 120 },
   tabs: { order: [], hidden: [] },
   performance: { pin: null },
-  calendar: { links: [], remindMinutes: 10 },
+  calendar: { links: [], remindMinutes: 10, weekStart: "monday", showWeekNumbers: false },
   agents: { approve: true, claudeAsked: false, usage: true, usageAlert: true, sound: true },
   launcher: { enabled: true, shortcut: "Alt+Space", indexFiles: true, quicklinks: [] },
   media: { lyrics: true, netease: false, lyricsOffsetMs: 0 },

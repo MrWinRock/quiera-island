@@ -25,12 +25,15 @@ const REFRESH_EVERY: Duration = Duration::from_secs(15 * 60);
 const TIMEOUT: Duration = Duration::from_secs(15);
 /// A whole calendar's history can be large; past this it is refused.
 const MAX_BODY: u64 = 20 << 20;
-/// Events shown: from a little before now to a week ahead.
-const PAST: i64 = 12;
-const AHEAD_DAYS: i64 = 8;
-const MAX_EVENTS: usize = 200;
+/// Events checked in settings: from a little before now to a week ahead.
+const CHECK_PAST_HOURS: i64 = 12;
+const CHECK_AHEAD_DAYS: i64 = 8;
+/// Events kept for the month calendar view: roughly a month behind and two months ahead.
+const PAST_DAYS: i64 = 35;
+const AHEAD_DAYS: i64 = 65;
+const MAX_EVENTS: usize = 500;
 /// Occurrences of one recurring event, at most, in the window.
-const MAX_OCCURRENCES: u16 = 100;
+const MAX_OCCURRENCES: u16 = 200;
 
 /// An upcoming event, for the island.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -43,6 +46,7 @@ pub struct Event {
     pub end: i64,
     pub all_day: bool,
     pub location: String,
+    pub description: String,
     /// The meeting's link, when it has one.
     pub join: Option<String>,
     /// "teams", "meet", "zoom" or "webex".
@@ -414,6 +418,22 @@ fn join_link(texts: &[&str]) -> Option<(String, &'static str)> {
 
 // ---- Occurrences
 
+fn clean_description(text: &str) -> String {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    let mut out = String::new();
+    let mut chars = trimmed.chars();
+    for ch in chars.by_ref().take(1200) {
+        out.push(ch);
+    }
+    if chars.next().is_some() {
+        out.push('…');
+    }
+    out
+}
+
 fn event_at(raw: &Raw, start: DateTime<Utc>, length: Span) -> Event {
     let join = join_link(&[&raw.conference, &raw.location, &raw.url, &raw.description]);
     let all_day = matches!(raw.start, Some(Stamp::Date(_)));
@@ -435,6 +455,7 @@ fn event_at(raw: &Raw, start: DateTime<Utc>, length: Span) -> Event {
             .unwrap_or_default()
             .trim()
             .to_owned(),
+        description: clean_description(&raw.description),
         service: join.as_ref().map(|(_, s)| *s),
         join: join.map(|(url, _)| url),
     }
@@ -549,7 +570,14 @@ fn fetch(link: &str) -> Result<String, String> {
 }
 
 fn window(now: DateTime<Utc>) -> (DateTime<Utc>, DateTime<Utc>) {
-    (now - Span::hours(PAST), now + Span::days(AHEAD_DAYS))
+    (now - Span::days(PAST_DAYS), now + Span::days(AHEAD_DAYS))
+}
+
+fn check_window(now: DateTime<Utc>) -> (DateTime<Utc>, DateTime<Utc>) {
+    (
+        now - Span::hours(CHECK_PAST_HOURS),
+        now + Span::days(CHECK_AHEAD_DAYS),
+    )
 }
 
 static EVENTS: LazyLock<Mutex<Vec<Event>>> = LazyLock::new(Mutex::default);
@@ -610,7 +638,7 @@ pub async fn calendar_check(link: String) -> Result<LinkCheck, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let ics = fetch(&link)?;
         let (name, raws) = parse(&ics);
-        let (from, to) = window(Utc::now());
+        let (from, to) = check_window(Utc::now());
         Ok(LinkCheck {
             name,
             upcoming: occurrences(&raws, from, to).len(),

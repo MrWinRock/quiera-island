@@ -1,20 +1,22 @@
 import { describe, expect, it } from "vitest";
-import { controlsContentSize, levelAt, shownLevel } from "./format";
+import { CONTROLS_WIDTH, controlsContentSize, levelAt, shownLevel, stepLevel } from "./format";
 import { keepOrder } from "./store";
 
 describe("controlsContentSize", () => {
   it("grows with the apps, up to three rows", () => {
-    expect(controlsContentSize(0)).toEqual([460, 158]);
-    expect(controlsContentSize(1)[1]).toBe(158 + 30 + 34);
+    expect(controlsContentSize(0)).toEqual([CONTROLS_WIDTH, 168]);
+    expect(controlsContentSize(1)[1]).toBe(168 + 29 + 36);
     expect(controlsContentSize(8)).toEqual(controlsContentSize(3));
   });
 
-  it("makes room for the outputs list when it unfolds", () => {
-    expect(controlsContentSize(0, true)).toEqual(controlsContentSize(3));
+  it("makes room for the outputs dropdown when it unfolds", () => {
+    expect(controlsContentSize(0, true, false, 3)[1]).toBeGreaterThan(controlsContentSize(0)[1]);
+    expect(controlsContentSize(0, true, false, 4)[1]).toBeGreaterThan(controlsContentSize(0, true, false, 2)[1]);
   });
 
-  it("fits under the tab bar in the window", () => {
-    expect(controlsContentSize(9, true)[1] + 32).toBeLessThanOrEqual(376);
+  it("always fits under the tab bar in the window", () => {
+    expect(controlsContentSize(9, true, true, 8)[1] + 32).toBeLessThanOrEqual(372);
+    expect(controlsContentSize(9, false, true, 8)[1] + 32).toBeLessThanOrEqual(372);
   });
 });
 
@@ -27,11 +29,14 @@ describe("shownLevel", () => {
   });
 });
 
-describe("levelAt", () => {
-  it("maps the pointer across the slider, clamped", () => {
+describe("levelAt and stepLevel", () => {
+  it("maps the pointer across the slider and clamps stepped values", () => {
     expect(levelAt(150, 100, 200)).toBe(25);
     expect(levelAt(50, 100, 200)).toBe(0);
     expect(levelAt(400, 100, 200)).toBe(100);
+    expect(stepLevel(50, 5)).toBe(55);
+    expect(stepLevel(98, 5)).toBe(100);
+    expect(stepLevel(2, -5)).toBe(0);
   });
 });
 
